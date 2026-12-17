@@ -106,3 +106,17 @@ The adapter SHALL obtain commissioned BMS charge and discharge current limits, v
 
 - **WHEN** the BMS charge current limit is zero or cannot be verified
 - **THEN** no positive battery charge command is authorized
+
+### Requirement: Mock actuator transaction verification
+
+The candidate actuator SHALL check the contract and write gate before applying any target, and SHALL verify the complete mode and setpoint readback after each write. The mock actuator SHALL have no platform write transport.
+
+#### Scenario: Write acknowledgement is lost
+
+- **WHEN** an acquire or update write might have reached the mock GX
+- **THEN** the actuator inhibits new targets and requires a fresh ownership check before attempting release
+
+#### Scenario: Competing settings are observed
+
+- **WHEN** the current mode or setpoint differs from the settings attributable to the session
+- **THEN** the actuator stops writes and reports the ownership conflict without overwriting the observed settings

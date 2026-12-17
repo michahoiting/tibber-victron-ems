@@ -134,6 +134,7 @@ impl SiteConfig {
         Ok(PhysicalWriteGate {
             mode,
             enabled_by_config: self.physical_control_enabled,
+            site_limits: self.site_limits,
             fault: None,
         })
     }
@@ -155,6 +156,7 @@ fn valid_endpoint(endpoint: SocketAddr) -> bool {
 pub struct PhysicalWriteGate {
     mode: OperatorMode,
     enabled_by_config: bool,
+    site_limits: Option<SiteLimits>,
     fault: Option<ControlFault>,
 }
 
@@ -247,6 +249,11 @@ impl PhysicalWriteGate {
         self.permits_physical_write().then(write)
     }
 
+    /// Bounds set by the validated site configuration at startup.
+    pub const fn site_limits(&self) -> Option<SiteLimits> {
+        self.site_limits
+    }
+
     pub const fn permits_physical_write(&self) -> bool {
         self.enabled_by_config && matches!(self.mode, OperatorMode::Armed)
     }
@@ -295,6 +302,7 @@ mod tests {
         let previous_session = PhysicalWriteGate {
             mode: OperatorMode::Armed,
             enabled_by_config: true,
+            site_limits: configured_site().site_limits,
             fault: None,
         };
         assert!(previous_session.permits_physical_write());

@@ -318,6 +318,7 @@ dependencies = [
 name = "tibber-victron-ems-adapter-victron"
 version = "0.1.0"
 dependencies = [
+ "tibber-victron-ems-application",
  "tibber-victron-ems-domain",
  "tibber-victron-ems-protocol-modbus",
  "tibber-victron-ems-victron-registers",

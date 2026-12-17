@@ -46,6 +46,10 @@ cargo run --locked -p tibber-victron-ems-linux -- observe-gx --gx-address 192.0.
 
 Use `observe-gx --help` for service selection and discovered inventory inputs. The observer sends FC03 reads only. Review [GX observation](docs/research/gx-observation.md) for what the report measures and what still requires commissioning.
 
+## Mock Multi RS control
+
+Task 6.1 implements the candidate actuator behind the adapter's opt-in `mock-actuator` feature. Run its in-process GX tests with `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator`. See the [mock transaction sequence and verification limits](docs/research/victron-upstream.md#task-61-mock-actuator).
+
 ## Logging
 
 The Linux commands and register generator use the Rust `log` facade with `env_logger`. Logs go to stderr. Help and diagnostic reports stay on stdout.
