@@ -8,7 +8,10 @@ use tibber_victron_ems_adapter_victron::{
     service::{
         Capability, GxFirmware, InverterEvidence, Kind, Operation, Selection, Service, select_unit,
     },
-    telemetry::{Block, bms, phase_count, pv, system_ac, system_ac_wide, system_battery},
+    telemetry::{
+        Block, battery_measurements, bms, multi_ac_l1, phase_count, pv, system_ac, system_ac_wide,
+        system_battery,
+    },
 };
 
 pub(crate) const HELP: &str = "\
@@ -18,6 +21,10 @@ One read-only FC03 observation. HOST must be an IP address.
   --system-unit UNIT         Default 100
   --multi-unit UNIT          Configured integrated Multi RS service
   --acsystem-unit UNIT       Configured aggregate AC-system service
+  --gx-serial SERIAL         Optional Cerbo hardware serial (operator evidence)
+  --multi-serial SERIAL      Optional Multi RS serial (operator evidence)
+  --battery-serial SERIAL    Optional battery/BMS serial (operator evidence)
+  --battery-firmware VERSION Optional battery/BMS firmware (operator evidence)
   --multi-firmware VERSION   Optional version shown by the device (operator evidence)
   --battery-unit UNIT        Configured, identified BMS service
   --service KIND:INSTANCE    Connected inventory entry from GX Available services
@@ -33,6 +40,15 @@ pub(crate) struct Config {
     pub battery: Option<u8>,
     pub inventory: Vec<Service>,
     pub multi_firmware: Option<String>,
+    identity: DeviceIdentity,
+}
+
+#[derive(Debug, Default)]
+struct DeviceIdentity {
+    gx_serial: Option<String>,
+    multi_serial: Option<String>,
+    battery_serial: Option<String>,
+    battery_firmware: Option<String>,
 }
 
 impl Config {
@@ -44,6 +60,7 @@ impl Config {
         let mut battery = None;
         let mut inventory = Vec::new();
         let mut multi_firmware = None;
+        let mut identity = DeviceIdentity::default();
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
@@ -64,18 +81,15 @@ impl Config {
                 "--system-unit" => system = Some(unit_number(&value()?)?),
                 "--multi-unit" => multi = Some(unit_number(&value()?)?),
                 "--acsystem-unit" => acsystem = Some(unit_number(&value()?)?),
-                "--multi-firmware" => {
-                    let value = value()?;
-                    if value.is_empty()
-                        || value.len() > 32
-                        || !value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b".-+".contains(&byte))
-                    {
-                        return Err(invalid("invalid reported Multi RS firmware string"));
-                    }
-                    multi_firmware = Some(value);
+                "--gx-serial" => identity.gx_serial = Some(identity_token(value()?, &flag)?),
+                "--multi-serial" => identity.multi_serial = Some(identity_token(value()?, &flag)?),
+                "--battery-serial" => {
+                    identity.battery_serial = Some(identity_token(value()?, &flag)?)
                 }
+                "--battery-firmware" => {
+                    identity.battery_firmware = Some(identity_token(value()?, &flag)?)
+                }
+                "--multi-firmware" => multi_firmware = Some(identity_token(value()?, &flag)?),
                 "--battery-unit" => battery = Some(unit_number(&value()?)?),
                 "--service" => {
                     let value = value()?;
@@ -138,6 +152,7 @@ impl Config {
             battery: choose(Kind::Battery, battery)?,
             inventory,
             multi_firmware,
+            identity,
         }))
     }
 }
@@ -163,6 +178,18 @@ fn unit_number(value: &str) -> io::Result<u8> {
     value
         .parse()
         .map_err(|_| invalid("Unit ID must be between 0 and 255"))
+}
+
+fn identity_token(value: String, flag: &str) -> io::Result<String> {
+    if value.is_empty()
+        || value.len() > 32
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".-+_~".contains(&byte))
+    {
+        return Err(invalid(&format!("invalid value for {flag}")));
+    }
+    Ok(value)
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -211,13 +238,36 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let modes = block::<4>(&mut client, config.multi, 4605, clock).await.0;
     let daily = block::<1>(&mut client, config.multi, 4574, clock).await.0;
     let phase = block::<1>(&mut client, config.multi, 4524, clock).await.0;
+    let multi_input = block::<1>(&mut client, config.multi, 4506, clock).await.0;
+    let multi_output = block::<1>(&mut client, config.multi, 4516, clock).await.0;
     let voltage = block::<1>(&mut client, config.battery, 259, clock).await.0;
+    let battery_current = block::<1>(&mut client, config.battery, 261, clock).await.0;
+    let battery_temperature = block::<1>(&mut client, config.battery, 262, clock).await.0;
+    let battery_soc = block::<1>(&mut client, config.battery, 266, clock).await.0;
     let currents = block::<2>(&mut client, config.battery, 307, clock).await.0;
     let permissions = block::<2>(&mut client, config.battery, 1297, clock).await.0;
     let alarms = block::<6>(&mut client, config.battery, 320, clock).await.0;
 
-    println!("gx_firmware={:?}", firmware.and_then(GxFirmware::decode));
+    let firmware = firmware.and_then(GxFirmware::decode);
+    println!("gx_firmware={firmware:?}");
+    if let Some(version) = firmware {
+        println!(
+            "gx_version_base=v{:x}.{:02x} gx_beta_code={}",
+            version.major, version.minor_encoded, version.beta,
+        );
+    }
+    println!("operator_identity={:?}", config.identity);
     println!("system_battery={:?}", system_battery(&battery));
+    println!("multi_ac_l1={:?}", multi_ac_l1(&multi_input, &multi_output));
+    println!(
+        "battery_measurements={:?}",
+        battery_measurements(
+            &voltage,
+            &battery_current,
+            &battery_temperature,
+            &battery_soc
+        ),
+    );
     println!("system_ac={ac:?}");
     println!("load_total_watts={:?}", ac.total_load_watts());
     println!("grid_total_watts={:?}", ac.total_grid_import_watts());

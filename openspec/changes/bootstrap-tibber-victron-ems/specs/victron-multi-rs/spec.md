@@ -29,6 +29,15 @@ The adapter SHALL provide timestamped battery power, SOC, voltage, grid power, h
 - **WHEN** the GX reports positive grid import
 - **THEN** internal grid power remains positive import
 
+### Requirement: Read-only device report
+
+The observer SHALL report GX firmware, signed Multi RS L1 AC input and output power, and battery voltage, signed current, SoC and temperature from their selected services. The report SHALL identify operator-supplied device metadata separately from Modbus measurements.
+
+#### Scenario: Battery temperature unavailable
+
+- **WHEN** the temperature register cannot be read and the BMS returns the other measurements
+- **THEN** the report marks temperature missing and preserves the readings for voltage, current and SoC
+
 ### Requirement: Integrated MPPT telemetry
 
 The adapter SHALL support the integrated Multi RS PV total, available tracker-level power and daily energy readings without double counting system PV.

@@ -59,7 +59,7 @@ fn help_and_failed_invocations_keep_their_output_channels_and_exit_status() {
 
 #[tokio::test]
 async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
-    let report = observe(Some("trace"), false).await;
+    let report = observe(Some("trace"), false, false).await;
     assert!(report.status.success(), "{}", stderr(&report));
     let stdout = String::from_utf8(report.stdout.clone()).unwrap();
     let logs = stderr(&report);
@@ -85,6 +85,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     let module_filter = observe(
         Some("warn,tibber_victron_ems_linux::gx_client=trace"),
         false,
+        false,
     )
     .await;
     assert!(module_filter.status.success());
@@ -93,7 +94,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     assert!(logs.contains("WARN"));
     assert!(!logs.contains("Starting read-only GX observation"));
 
-    let failure = observe(Some("warn"), true).await;
+    let failure = observe(Some("warn"), true, false).await;
     assert_eq!(failure.status.code(), Some(1));
     assert!(failure.stdout.is_empty());
     let logs = stderr(&failure);
@@ -105,11 +106,46 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     assert!(!logs.contains("TRACE"));
 }
 
-async fn observe(filter: Option<&str>, reject_required_read: bool) -> Output {
+#[tokio::test]
+async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
+    let report = observe(Some("trace"), false, true).await;
+    assert!(report.status.success(), "{}", stderr(&report));
+    let stdout = std::str::from_utf8(&report.stdout).unwrap();
+    let line = |key: &str| stdout.lines().find(|line| line.starts_with(key)).unwrap();
+    assert_eq!(line("gx_version"), "gx_version_base=v3.86 gx_beta_code=0");
+    let ac = line("multi_ac_l1=");
+    assert!(ac.contains("input_watts: Sample { value: Some(-1720)"));
+    assert!(ac.contains("output_watts: Sample { value: Some(0)"));
+    assert!(ac.contains("quality: AmbiguousZero"));
+    let battery = line("battery_measurements=");
+    for expected in [
+        "voltage_v: Sample { value: Some(51.9)",
+        "current_a: Sample { value: Some(-33.8)",
+        "temperature_c: Sample { value: None",
+        "quality: Missing",
+        "soc_percent: Sample { value: Some(51.3)",
+    ] {
+        assert!(battery.contains(expected), "{battery}");
+    }
+    let identity = line("operator_identity=");
+    let logs = stderr(&report);
+    for value in [
+        "fixture-gx-id",
+        "fixture-multi-id",
+        "fixture-battery-id",
+        "fixture-bms-version",
+    ] {
+        assert!(identity.contains(value));
+        assert!(!logs.contains(value));
+    }
+}
+
+async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: bool) -> Output {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let peer = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
+        let mut device_reads = Vec::new();
         loop {
             let mut input = [0; 12];
             if socket.read_exact(&mut input).await.is_err() {
@@ -123,10 +159,26 @@ async fn observe(filter: Option<&str>, reject_required_read: bool) -> Output {
                 panic!("unexpected GX request");
             };
             let address = u16::from_be_bytes([*high, *low]);
-            let pdu: &[u8] = match (address, reject_required_read) {
-                (843, true) => &[0x83, 11],
-                (843, false) => &[3, 2, 0, 73],
-                (834, _) => &[0x83, 4], // Recoverable optional read failure.
+            let unit = request.identity().unit;
+            if device_data && matches!(address, 4506 | 4516 | 259 | 261 | 262 | 266) {
+                assert_eq!((*count_hi, *count_lo), (0, 1));
+                device_reads.push((unit, address));
+            }
+            let pdu: &[u8] = match (unit, address, reject_required_read, device_data) {
+                (100, 834, false, true) => &[3, 4, 3, 0x86, 0, 0],
+                (198, 4506, false, true) => &[3, 2, 0xff, 0x54],
+                (198, 4516, false, true) => &[3, 2, 0, 0],
+                (225, 259, false, true) => &[3, 2, 0x14, 0x46],
+                (225, 261, false, true) => &[3, 2, 0xfe, 0xae],
+                (225, 266, false, true) => &[3, 2, 0x02, 0x01],
+                (_, 4506 | 4516 | 259 | 261 | 262 | 266, false, true) => {
+                    assert_eq!((unit, address), (225, 262));
+                    &[0x83, 2]
+                }
+
+                (100, 843, true, _) => &[0x83, 11],
+                (100, 843, false, _) => &[3, 2, 0, 73],
+                (100, 834, _, _) => &[0x83, 4], // Recoverable optional read failure.
                 _ => &[0x83, 2],
             };
             if address == 843 {
@@ -135,12 +187,41 @@ async fn observe(filter: Option<&str>, reject_required_read: bool) -> Output {
             let reply = Adu::new(request.identity(), pdu).unwrap();
             socket.write_all(reply.as_bytes()).await.unwrap();
         }
+        if device_data {
+            assert_eq!(
+                device_reads,
+                [
+                    (198, 4506),
+                    (198, 4516),
+                    (225, 259),
+                    (225, 261),
+                    (225, 262),
+                    (225, 266)
+                ]
+            );
+        }
     });
     let mut command = cli(filter);
+    if device_data {
+        command.args([
+            "observe-gx",
+            "--battery-unit",
+            "225",
+            "--gx-serial",
+            "fixture-gx-id",
+            "--multi-serial",
+            "fixture-multi-id",
+            "--battery-serial",
+            "fixture-battery-id",
+            "--battery-firmware",
+            "fixture-bms-version",
+        ]);
+    } else {
+        command.arg("observe-gx");
+    }
     let output = tokio::task::spawn_blocking(move || {
         command
             .args([
-                "observe-gx",
                 "--gx-address",
                 &address,
                 "--multi-unit",
