@@ -14,7 +14,15 @@ The adapter checks a direct service and Device Instance match before consulting 
 - **PV:** GX system DC PV is the default authoritative DC total. Multi RS yield power, individual trackers and today's device-local energy are reported separately. An explicit coverage decision is required to substitute the integrated Multi RS value for the system total. Daily rollover or reset is flagged without inventing a cumulative increment.
 - **Quality:** Each successful observation carries the monotonic time of receipt. A missing read preserves no value. A successful zero that the driver cannot distinguish from unavailable D-Bus data is marked ambiguous. Invalid SoC, stale samples, missing values and observed contradictions do not become valid control inputs. A large enough voltage disagreement makes the BMS ceiling unavailable.
 - **BMS:** Battery service voltage, charge/discharge current limits, permission flags and selected alarms are separate samples. Zero or unverifiable current/permission yields a zero ceiling for that direction. Missing or conflicting voltage and uncorroborated alarms leave the ceiling unavailable. The CLI reports evidence and does not authorize control.
-- **Capabilities:** The record keeps the GX firmware code, configured service/observed inventory identity, Multi RS phase count and read evidence separate. A Multi RS firmware string can be supplied from its device display. The adapter reports the known `multi` and `acsystem` differences, and marks D-Bus-only features unmapped. A readable setting grants no write authority.
+- **Capabilities:** The record keeps the GX firmware code, configured service/observed inventory identity, Multi RS phase count and read evidence separate. The adapter reports the known `multi` and `acsystem` differences, and marks D-Bus-only features unmapped. A readable setting grants no write authority.
+
+## Device report
+
+- **Cerbo GX:** The system service provides the firmware words at 834–835. The report shows the firmware version base and the raw beta code separately.
+- **Multi RS:** The observer reads L1 AC input and output power independently from 4506 and 4516. The signed readings use the pinned 10 W resolution. They describe the inverter's own AC ports.
+- **Battery:** The observer reads BMS voltage (259), signed current (261), temperature (262) and SoC (266) separately from the selected battery service. The SoC retains the source's 0.1 percentage-point resolution. Independent reads preserve other measurements if a sensor register is unsupported.
+
+The report omits hardware serial numbers and Multi RS and BMS firmware versions because the selected Modbus services lack verified mappings for those fields.
 
 ## Verification status
 
@@ -25,3 +33,10 @@ The operator's Victron display showed battery discharge, near-zero net grid exch
 The live BMS voltage and SoC agreed with the GX system readings at their respective resolutions. The directional current limits returned nonzero readings. The permission and alarm fields returned zeros that could represent missing source data, and remain ambiguous. This completes the read-only validation. It leaves operational permission and alarm clearance for commissioning and authorizes no actuation. Installation addresses, identifiers and raw site measurements are kept outside the repository.
 
 References: [Victron GX Modbus manual](https://www.victronenergy.com/live/ccgx:modbustcp_faq), [pinned metadata](../../vendor/victron/dbus_modbustcp/SOURCE.md), and [pinned direct and fallback service resolution](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/mappings.cpp#L712-L731).
+
+
+### Device report hardware check
+
+On 17 December 2026, the extended observer received the GX firmware and all requested battery and inverter measurements from the installed plant using FC03. A separate FC03 client confirmed the battery current's discharge sign. Voltage times current agreed with both the BMS and GX system battery power within rounding, and BMS SoC matched system SoC. The reported battery temperature was within the range of the BMS's reported cell temperatures. The Multi RS and AC-system readings had the same direction and matched within one 10 W register step at this operating point. The reads were sequential and do not verify other operating states or provide independent sensor calibration.
+
+The site's live serial numbers and inverter/BMS firmware were outside the Modbus check. The test did not change operating state. Unit and loopback CLI tests verify signed scaling, unavailable temperature with the other readings present, ambiguous zero, firmware formatting, and an FC03-only request stream. Foundation checks and strict OpenSpec validation passed.

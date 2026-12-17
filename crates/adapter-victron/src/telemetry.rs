@@ -301,6 +301,47 @@ pub fn daily_change(previous: Sample<u32>, current: Sample<u32>) -> DailyChange 
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BatteryMeasurements {
+    pub voltage_v: Sample<f64>,
+    pub current_a: Sample<f64>,
+    pub temperature_c: Sample<f64>,
+    pub soc_percent: Sample<f64>,
+}
+
+pub fn battery_measurements(
+    voltage: &Block<1>,
+    current: &Block<1>,
+    temperature: &Block<1>,
+    soc: &Block<1>,
+) -> BatteryMeasurements {
+    BatteryMeasurements {
+        voltage_v: voltage.sample::<u16, _>(Kind::Battery, 259, positive_voltage),
+        current_a: current.sample::<i16, _>(Kind::Battery, 261, Some),
+        temperature_c: temperature.sample::<i16, _>(Kind::Battery, 262, Some),
+        soc_percent: soc.sample::<u16, _>(Kind::Battery, 266, |v| {
+            (0.0..=100.0).contains(&v).then_some(v)
+        }),
+    }
+}
+
+fn positive_voltage(volts: f64) -> Option<f64> {
+    (volts > 0.0).then_some(volts)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MultiAcL1 {
+    pub input_watts: Sample<i32>,
+    pub output_watts: Sample<i32>,
+}
+
+pub fn multi_ac_l1(input: &Block<1>, output: &Block<1>) -> MultiAcL1 {
+    MultiAcL1 {
+        input_watts: input.sample::<i16, _>(Kind::Multi, 4506, |v| Some(v as i32)),
+        output_watts: output.sample::<i16, _>(Kind::Multi, 4516, |v| Some(v as i32)),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BmsTelemetry {
     pub voltage_mv: Sample<u32>,
@@ -326,7 +367,7 @@ pub fn bms(
     };
     BmsTelemetry {
         voltage_mv: voltage.sample::<u16, _>(Kind::Battery, 259, |v| {
-            (v > 0.0).then_some((v * 1000.0 + 0.5) as u32)
+            positive_voltage(v).map(|v| (v * 1000.0 + 0.5) as u32)
         }),
         charge_ma: limits.sample::<u16, _>(Kind::Battery, 307, |v| Some((v * 1000.0 + 0.5) as u32)),
         discharge_ma: limits
@@ -442,6 +483,45 @@ mod tests {
         ));
         assert_eq!(wide.load_watts[0].value, Some(65_536));
         assert_eq!(wide.grid_import_watts[0].value, Some(-65_536));
+    }
+
+    #[test]
+    fn device_measurements_keep_signed_scaled_and_independently_missing_values() {
+        let battery = battery_measurements(
+            &Block::new(259, Some([5190]), 1),
+            &Block::new(261, Some([(-338_i16) as u16]), 2),
+            &Block::new(262, Some([(-15_i16) as u16]), 3),
+            &Block::new(266, Some([513]), 4),
+        );
+        assert_eq!(battery.voltage_v.value, Some(51.9));
+        assert_eq!(battery.current_a.value, Some(-33.8));
+        assert_eq!(battery.temperature_c.value, Some(-1.5));
+        assert_eq!(battery.soc_percent.value, Some(51.3));
+        assert_eq!(battery.current_a.sampled_ms, 2);
+        let invalid = battery_measurements(
+            &Block::new(259, Some([0]), 1),
+            &Block::new(261, Some([0]), 2),
+            &Block::new(262, None, 3),
+            &Block::new(266, Some([1001]), 4),
+        );
+        assert_eq!(invalid.voltage_v.quality, Quality::Invalid);
+        assert_eq!(invalid.current_a.quality, Quality::AmbiguousZero);
+        assert_eq!(invalid.temperature_c.quality, Quality::Missing);
+        assert_eq!(invalid.soc_percent.quality, Quality::Invalid);
+
+        let multi = multi_ac_l1(
+            &Block::new(4506, Some([(-172_i16) as u16]), 5),
+            &Block::new(4516, Some([8]), 6),
+        );
+        assert_eq!(multi.input_watts.value, Some(-1720));
+        assert_eq!(multi.output_watts.value, Some(80));
+        assert_eq!(
+            multi_ac_l1(&Block::new(4506, None, 7), &Block::new(4516, Some([0]), 8)),
+            MultiAcL1 {
+                input_watts: Sample::missing(7),
+                output_watts: Sample::new(Some(0), 8, Quality::AmbiguousZero),
+            }
+        );
     }
 
     #[test]

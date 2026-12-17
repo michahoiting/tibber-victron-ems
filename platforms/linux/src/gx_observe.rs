@@ -8,7 +8,10 @@ use tibber_victron_ems_adapter_victron::{
     service::{
         Capability, GxFirmware, InverterEvidence, Kind, Operation, Selection, Service, select_unit,
     },
-    telemetry::{Block, bms, phase_count, pv, system_ac, system_ac_wide, system_battery},
+    telemetry::{
+        Block, battery_measurements, bms, multi_ac_l1, phase_count, pv, system_ac, system_ac_wide,
+        system_battery,
+    },
 };
 
 pub(crate) const HELP: &str = "\
@@ -18,7 +21,6 @@ One read-only FC03 observation. HOST must be an IP address.
   --system-unit UNIT         Default 100
   --multi-unit UNIT          Configured integrated Multi RS service
   --acsystem-unit UNIT       Configured aggregate AC-system service
-  --multi-firmware VERSION   Optional version shown by the device (operator evidence)
   --battery-unit UNIT        Configured, identified BMS service
   --service KIND:INSTANCE    Connected inventory entry from GX Available services
                              KIND is system, multi, acsystem or battery
@@ -32,7 +34,6 @@ pub(crate) struct Config {
     pub acsystem: Option<u8>,
     pub battery: Option<u8>,
     pub inventory: Vec<Service>,
-    pub multi_firmware: Option<String>,
 }
 
 impl Config {
@@ -43,7 +44,6 @@ impl Config {
         let mut acsystem = None;
         let mut battery = None;
         let mut inventory = Vec::new();
-        let mut multi_firmware = None;
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
@@ -64,18 +64,6 @@ impl Config {
                 "--system-unit" => system = Some(unit_number(&value()?)?),
                 "--multi-unit" => multi = Some(unit_number(&value()?)?),
                 "--acsystem-unit" => acsystem = Some(unit_number(&value()?)?),
-                "--multi-firmware" => {
-                    let value = value()?;
-                    if value.is_empty()
-                        || value.len() > 32
-                        || !value
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b".-+".contains(&byte))
-                    {
-                        return Err(invalid("invalid reported Multi RS firmware string"));
-                    }
-                    multi_firmware = Some(value);
-                }
                 "--battery-unit" => battery = Some(unit_number(&value()?)?),
                 "--service" => {
                     let value = value()?;
@@ -137,7 +125,6 @@ impl Config {
             acsystem: choose(Kind::AcSystem, acsystem)?,
             battery: choose(Kind::Battery, battery)?,
             inventory,
-            multi_firmware,
         }))
     }
 }
@@ -211,13 +198,35 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let modes = block::<4>(&mut client, config.multi, 4605, clock).await.0;
     let daily = block::<1>(&mut client, config.multi, 4574, clock).await.0;
     let phase = block::<1>(&mut client, config.multi, 4524, clock).await.0;
+    let multi_input = block::<1>(&mut client, config.multi, 4506, clock).await.0;
+    let multi_output = block::<1>(&mut client, config.multi, 4516, clock).await.0;
     let voltage = block::<1>(&mut client, config.battery, 259, clock).await.0;
+    let battery_current = block::<1>(&mut client, config.battery, 261, clock).await.0;
+    let battery_temperature = block::<1>(&mut client, config.battery, 262, clock).await.0;
+    let battery_soc = block::<1>(&mut client, config.battery, 266, clock).await.0;
     let currents = block::<2>(&mut client, config.battery, 307, clock).await.0;
     let permissions = block::<2>(&mut client, config.battery, 1297, clock).await.0;
     let alarms = block::<6>(&mut client, config.battery, 320, clock).await.0;
 
-    println!("gx_firmware={:?}", firmware.and_then(GxFirmware::decode));
+    let firmware = firmware.and_then(GxFirmware::decode);
+    println!("gx_firmware={firmware:?}");
+    if let Some(version) = firmware {
+        println!(
+            "gx_version_base=v{:x}.{:02x} gx_beta_code={}",
+            version.major, version.minor_encoded, version.beta,
+        );
+    }
     println!("system_battery={:?}", system_battery(&battery));
+    println!("multi_ac_l1={:?}", multi_ac_l1(&multi_input, &multi_output));
+    println!(
+        "battery_measurements={:?}",
+        battery_measurements(
+            &voltage,
+            &battery_current,
+            &battery_temperature,
+            &battery_soc
+        ),
+    );
     println!("system_ac={ac:?}");
     println!("load_total_watts={:?}", ac.total_load_watts());
     println!("grid_total_watts={:?}", ac.total_grid_import_watts());
@@ -228,23 +237,16 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         (Kind::Multi, config.multi),
         (Kind::AcSystem, config.acsystem),
     ] {
-        let reported_firmware = if kind == Kind::Multi {
-            config.multi_firmware.as_deref()
-        } else {
-            None
-        };
         let phases = phase_count(kind, &phase);
-        let mut record = InverterEvidence::from_snapshot(
-            kind,
-            unit,
-            &config.inventory,
-            reported_firmware,
-            phases,
-        );
+        let mut record =
+            InverterEvidence::from_snapshot(kind, unit, &config.inventory, None, phases);
         for operation in &mut record.operations {
             operation.status = probe(&mut client, unit, kind, operation.operation).await;
         }
-        println!("inverter={record:?}");
+        println!(
+            "inverter=InverterEvidence {{ kind: {:?}, unit: {:?}, service: {:?}, phases: {:?}, operations: {:?} }}",
+            record.kind, record.unit, record.service, record.phases, record.operations,
+        );
     }
     info!("Read-only GX observation finished");
     Ok(())
