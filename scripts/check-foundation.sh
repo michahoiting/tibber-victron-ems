@@ -10,8 +10,12 @@ cargo fmt --all -- --check
 cargo check --workspace --locked --offline
 cargo clippy --workspace --all-targets --locked --offline -- -D warnings
 cargo test --workspace --locked --offline
+cargo clippy -p tibber-victron-ems-adapter-victron --features mock-actuator \
+  --all-targets --locked --offline -- -D warnings
+cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator --locked --offline
 cargo run --locked --offline -p victron-register-generator -- --check
 cargo check --locked --offline --target riscv32imac-unknown-none-elf \
+  --features tibber-victron-ems-adapter-victron/mock-actuator \
   -p tibber-victron-ems-domain \
   -p tibber-victron-ems-adapter-victron \
   -p tibber-victron-ems-application \

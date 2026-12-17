@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+mock-actuator = ["dep:tibber-victron-ems-application"]
+
 [dependencies]
+tibber-victron-ems-application = { path = "../application", optional = true }
 tibber-victron-ems-domain = { path = "../domain" }
 tibber-victron-ems-protocol-modbus = { path = "../protocol-modbus" }
 tibber-victron-ems-victron-registers = { path = "../victron-registers" }

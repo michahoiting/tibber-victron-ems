@@ -83,7 +83,8 @@ Chapter 5 was completed by PR #7. Reuse its controller, simulated dispatch path 
 
 ## 6. Multi RS physical-control adapter and gated commissioning
 
-- [ ] 6.1 Implement candidate actuator against mock GX, including capability checks, readback, verified release contract and bounded writes; test failure at every transition.
+- [x] 6.1 Implement candidate actuator against mock GX, including capability checks, readback, verified release contract and bounded writes; test failure at every transition.
+  - Verified bounded acquisition, signed atomic FC16 writes, active updates, readback and native-mode release against the in-process GX. Fault injection covered uncertain writes, failed release and ownership conflicts. Foundation checks, the 18 focused-feature tests and strict OpenSpec validation passed. See the [mock actuator evidence](../../../docs/research/victron-upstream.md#task-61-mock-actuator).
 - [ ] 6.1a Implement periodic unchanged setpoint refresh and actual-response verification on mock GX; test lease expiry, lost AC connection, topology changes, no-write mode and missed refresh. Do not assume PowerGuard expiry equals ESS fallback.
 - [ ] 6.2 Record actual Multi RS variant, firmware, GX version, BMS, Unit IDs, wiring/measurement topology and approved site limits; complete the commissioning preflight checklist.
 - [ ] 6.3 Obtain explicit operator approval and applicable provider authorization for the intended test. Verify native control path, timeout, grid charging and release behavior in supervised restricted-power commissioning with competing controllers disabled. Stop if any prerequisite fails.

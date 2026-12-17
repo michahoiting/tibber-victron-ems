@@ -61,3 +61,26 @@ In v0.49, directions Consumption and Production are published only when all unit
 ## Validation and tests
 
 The upstream `test/mapping_test.h`, CSV overlap/gap/column validation, `test/sim/`, and AC-system `tests/test_acsystem.py` / `tests/test_powerguard.py` offer fixture ideas. The latter cover leader creation, topology, energy-meter support, direction availability, limit propagation and refresh. Source/tests were read, not executed. Build independent Linux fixtures with explicit source validity and fake monotonic time; do not claim installed firmware behavior based solely on source. Live actuation remains blocked pending all commissioning requirements.
+
+## Task 6.1 mock actuator
+
+The portable `mock-actuator` feature builds the candidate actuator and its request/reply port. The only exchange implementation is an in-process test fixture. The Linux observer and simulator have no connection to this port.
+
+The contract binds the selected service and Unit ID to unambiguous inventory, supplied firmware and topology evidence, observed readability, and the typed writable mappings for ESS mode and AC setpoint. The gate must be explicitly armed. Every active target is checked against the tighter of the contract and startup site import/export limits before any exchange. Sign translation is an explicit contract input. The AC-system path passes the aggregate setpoint through as one value.
+
+| Transition | Mock transaction sequence |
+|---|---|
+| Acquire | Read native mode and setpoint in one FC03 request. Preload the bounded signed setpoint in one FC16 request and confirm both settings. Set external mode with FC06 and confirm both settings again. |
+| Apply | Compare the current pair with the last confirmed pair. Issue one FC16 request and verify the resulting mode and target. |
+| Release | Close active write authorization first. Compare the current pair against the last confirmed pair or either possible result of the one uncertain write. If external mode is still attributable to the session, restore the selected native mode with FC06 and verify the pair. If the matching pair is already native, release needs no write. |
+
+The simulated start mode is also the release mode. The stale staged setpoint remains in the mock register after release. The fixture treats the native mode as the handoff of authority. Failure after a potential write requires a fresh checked release. Unrecognized settings halt writes and preserve the competing settings. Failed release leaves the session unconfirmed, with no blind retry or automatic reacquisition. Dropping an active or uncertain session latches the gate without sending anything.
+
+The register pair is an ownership check under the single-writer assumption. The read and subsequent write are separate transactions, so the pair cannot establish exclusivity or detect a competing writer that leaves identical values. A successful response and matching register values establish mock register state only. Installed firmware write semantics, zero-value validity, the effect of preloading in native mode, sign and scale, native behavior with a staged setpoint, actual power response and independent device fallback remain unverified. The mock sequence establishes no hardware timeout.
+
+### Verification
+
+- `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator --locked --offline` passed. The 18 tests include ten actuator tests covering the ACT-001–025 scenarios using a deterministic in-memory GX and the real Modbus codec.
+- `bash scripts/check-foundation.sh` passed, including 68 default workspace tests, focused mock-feature tests and lint, registry and generator checks, and portable RISC-V compilation with the mock feature enabled.
+- `openspec validate bootstrap-tibber-victron-ems --strict` passed.
+- Physical GX write testing, observed power response and native fallback verification were outside this test run.
