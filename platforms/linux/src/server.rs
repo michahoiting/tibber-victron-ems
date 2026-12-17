@@ -194,6 +194,43 @@ mod tests {
         bytes
     }
 
+    #[test]
+    fn simulated_dispatch_storage_does_not_change_the_fake_gx_battery() {
+        let mut simulation = Simulation::new(&Config {
+            test_registers: true,
+            target_watts: 1200,
+            ..Config::default()
+        })
+        .unwrap();
+        let battery = read_request(1, 100, 3, 842);
+        let before = simulation.respond(Endpoint::Gx, &battery);
+        assert_eq!(before.pdu(), [3, 2, 0x04, 0xB0]);
+
+        let identity = Identity {
+            transaction: 2,
+            unit: 1,
+        };
+        let write = Adu::new(identity, &[16, 0xAC, 0x4A, 0, 2, 4, 0xFF, 0xFF, 0xFF, 0x06]).unwrap();
+        assert_eq!(
+            simulation.respond(Endpoint::Solis, &write).pdu(),
+            [16, 0xAC, 0x4A, 0, 2]
+        );
+        let target = Adu::new(identity, &[3, 0xAC, 0x4A, 0, 2]).unwrap();
+        assert_eq!(
+            simulation.respond(Endpoint::Solis, &target).pdu(),
+            [3, 4, 0xFF, 0xFF, 0xFF, 0x06]
+        );
+        let status = read_request(3, 1, 4, 34504);
+        assert_eq!(
+            simulation.respond(Endpoint::Solis, &status).pdu(),
+            [4, 2, 0, 0]
+        );
+        assert_eq!(
+            simulation.respond(Endpoint::Gx, &battery).pdu(),
+            before.pdu()
+        );
+    }
+
     #[tokio::test]
     async fn loopback_server_handles_parallel_clients_and_refuses_excess() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();

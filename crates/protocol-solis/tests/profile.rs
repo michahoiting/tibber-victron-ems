@@ -137,3 +137,54 @@ fn protected_fields_and_partial_transactions_never_replace_a_complete_target() {
     assert_eq!(test.stored_target_watts(), Some(-2500));
     assert_eq!(read(&mut test, 4, 34502, 3).pdu(), [4, 6, 0, 0, 0, 0, 0, 0]);
 }
+
+#[test]
+fn synthetic_bridge_sessions_preserve_truthful_status_in_both_profiles() {
+    fn hex_bytes(hex: &str) -> Vec<u8> {
+        let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty(), "odd fixture byte count");
+        pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    }
+
+    fn bank(profile: Profile, dispatch: DispatchRegisters) -> SimulationRegisters {
+        SimulationRegisters::new(profile, ID.unit, "replay-01", 10, dispatch).unwrap()
+    }
+
+    let mut cases = [
+        bank(Profile::SinglePhase, DispatchRegisters::Hidden),
+        bank(Profile::ThreePhase, DispatchRegisters::Hidden),
+        bank(Profile::SinglePhase, DispatchRegisters::TestOnly),
+        bank(Profile::ThreePhase, DispatchRegisters::TestOnly),
+    ];
+    let mut previous_time = 0;
+    for (index, line) in include_str!("synthetic-bridge-session.csv")
+        .lines()
+        .skip(1)
+        .enumerate()
+    {
+        let mut fields = line.split(',');
+        let elapsed: u64 = fields.next().unwrap().parse().unwrap();
+        assert!(elapsed >= previous_time);
+        previous_time = elapsed;
+        let label = fields.next().unwrap();
+        let identity = Identity {
+            transaction: u16::try_from(index + 1).unwrap(),
+            ..ID
+        };
+        let request = Adu::new(identity, &hex_bytes(fields.next().unwrap())).unwrap();
+        for bank in &mut cases {
+            bank.update_telemetry(sample().observed_second + elapsed, Some(sample()));
+            let response = respond(&request, bank);
+            assert_eq!(response.identity(), identity, "{label}");
+            assert_eq!(response.pdu(), hex_bytes(fields.next().unwrap()), "{label}");
+        }
+        assert!(fields.next().is_none(), "{label}");
+    }
+    assert_eq!(
+        cases.map(|bank| bank.stored_target_watts()),
+        [None, None, Some(-2500), Some(-2500)]
+    );
+}
