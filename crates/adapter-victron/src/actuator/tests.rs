@@ -659,3 +659,5 @@ fn dropping_an_active_session_never_sends_blind_release_or_rearms() {
         Err(ActuatorError::Authorization)
     );
 }
+
+mod refresh_cycles;

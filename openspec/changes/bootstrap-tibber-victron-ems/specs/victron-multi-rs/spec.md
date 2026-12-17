@@ -102,6 +102,11 @@ When using the AC-system service, the gateway SHALL submit the total approved sy
 - **WHEN** a setpoint write succeeds but AC connectivity or observed response is inconsistent with the commissioned behavior
 - **THEN** the controller reports unconfirmed actuation and initiates the fault/release path
 
+#### Scenario: Mock response verification
+
+- **WHEN** the mock GX acknowledges a command and the register readback agrees
+- **THEN** control remains unconfirmed until a fresh post-write grid and battery measurement meets the configured response tolerances within the allowed settling window
+
 #### Scenario: Topology changes
 
 - **WHEN** the set of connected units or required phase coverage changes during control

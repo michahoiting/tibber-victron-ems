@@ -43,7 +43,7 @@ impl<T: Copy> Sample<T> {
         Self { quality, ..self }
     }
 
-    fn observed(self, now_ms: u64, max_age_ms: u64) -> Option<T> {
+    pub(crate) fn observed(self, now_ms: u64, max_age_ms: u64) -> Option<T> {
         (self.at(now_ms, max_age_ms).quality == Quality::Observed)
             .then_some(self.value)
             .flatten()
