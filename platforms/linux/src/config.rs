@@ -15,7 +15,7 @@ Options
   --target-watts WATTS       Synthetic battery target (default 0)
   --gx-fault KIND            none, timeout, disconnect or unavailable
   --test-registers           Expose virtual dispatch storage in the Solis bank
-  --verbose                  Log register request metadata and replies
+  --verbose                  Default to DEBUG logs (RUST_LOG takes precedence)
   --help                     Show this help
 ";
 
@@ -104,7 +104,7 @@ impl Config {
                 }
                 "--test-registers" => config.test_registers = true,
                 "--verbose" => config.verbose = true,
-                _ => return Err(invalid(&format!("unknown option {flag}"))),
+                _ => return Err(invalid("unknown option; use --help")),
             }
         }
         if config.solis_port != 0 && config.solis_port == config.gx_port {

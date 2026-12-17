@@ -1,4 +1,5 @@
 use csv::{ReaderBuilder, StringRecord};
+use log::{debug, error, info};
 use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
@@ -6,6 +7,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::process::ExitCode;
 
 const INPUT: &str = "vendor/victron/dbus_modbustcp/";
 const OUTPUT: &str = "crates/victron-registers/src/generated.rs";
@@ -29,7 +31,20 @@ const DEFAULT_SCALE_ADDRESSES: [u16; 6] = [71, 72, 2609, 3804, 3810, 3903];
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    let env = env_logger::Env::default().default_filter_or("info");
+    if let Err(error) = env_logger::Builder::from_env(env).try_init() {
+        eprintln!("log initialization failed: {error}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(error) = run() {
+        error!("{error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let check = match args.as_slice() {
         [] => false,
@@ -38,13 +53,16 @@ fn main() -> Result<()> {
     };
     let attributes = fs::read(Path::new(INPUT).join("attributes.csv"))?;
     let unit_ids = fs::read(Path::new(INPUT).join("unitid2di.csv"))?;
+    debug!("Generating Victron register snapshot revision={REVISION}");
     let generated = generate(&attributes, &unit_ids)?;
     if check {
         if fs::read(OUTPUT)? != generated.as_bytes() {
             return Err(format!("{OUTPUT} drifted; regenerate and review the diff").into());
         }
+        debug!("Victron register snapshot matches source");
     } else {
         fs::write(OUTPUT, generated)?;
+        info!("Generated Victron register snapshot at {OUTPUT}");
     }
     Ok(())
 }

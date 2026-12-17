@@ -1,4 +1,5 @@
 use crate::config::Config;
+use log::{debug, trace};
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -85,7 +86,7 @@ pub async fn handle_connections(
     loop {
         let (socket, _) = listener.accept().await?;
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
-            tracing::debug!(?endpoint, "connection limit reached");
+            debug!("Connection limit reached endpoint={endpoint:?}");
             drop(socket);
             continue;
         };
@@ -100,7 +101,7 @@ pub async fn handle_connections(
             if let Err(error) =
                 handle_client(socket, endpoint, &simulation, fault, IO_TIMEOUT).await
             {
-                tracing::debug!(?endpoint, %error, "connection closed");
+                debug!("Connection closed endpoint={endpoint:?}: {error}");
             }
         });
     }
@@ -114,6 +115,7 @@ async fn handle_client(
     time_limit: Duration,
 ) -> io::Result<()> {
     if endpoint == Endpoint::Gx && fault == GxFault::Disconnect {
+        debug!("Simulating a GX disconnection");
         return Ok(());
     }
     let mut buffer = [0; MAX_ADU_BYTES];
@@ -131,6 +133,7 @@ async fn handle_client(
                 ))
             };
         }
+        trace!("TCP chunk received endpoint={endpoint:?} bytes={count}");
         let mut pending = &buffer[..count];
         while !pending.is_empty() {
             let Some(frame) = decoder.push(&mut pending).map_err(|error| {
@@ -140,6 +143,7 @@ async fn handle_client(
                 break;
             };
             if endpoint == Endpoint::Gx && fault == GxFault::Timeout {
+                debug!("Simulating a GX response timeout");
                 sleep(time_limit).await;
                 return Ok(());
             }
@@ -153,16 +157,16 @@ async fn handle_client(
                 .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]));
             let response_pdu = response.pdu();
             let exception = (response_pdu[0] & 0x80 != 0).then(|| response_pdu[1]);
-            tracing::debug!(
-                ?endpoint,
-                transaction = frame.identity().transaction,
-                unit = frame.identity().unit,
-                function = request[0],
-                ?address,
-                ?exception,
-                "Modbus request"
+            debug!(
+                "Modbus request endpoint={endpoint:?} transaction={} function={} address={address:?} exception={exception:?}",
+                frame.identity().transaction,
+                request[0],
             );
             timeout(time_limit, socket.write_all(response.as_bytes())).await??;
+            trace!(
+                "TCP response sent endpoint={endpoint:?} bytes={}",
+                response.as_bytes().len()
+            );
             // Do not renew a deadline for partial reads. A new complete ADU earns a new budget.
             deadline = Instant::now() + time_limit;
         }

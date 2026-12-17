@@ -46,6 +46,14 @@ cargo run --locked -p tibber-victron-ems-linux -- observe-gx --gx-address 192.0.
 
 Use `observe-gx --help` for service selection and discovered inventory inputs. The observer sends FC03 reads only. Review [GX observation](docs/research/gx-observation.md) for what the report measures and what still requires commissioning.
 
+## Logging
+
+The Linux commands and register generator use the Rust `log` facade with `env_logger`. Logs go to stderr. Help and diagnostic reports stay on stdout.
+
+The default level is `INFO`. On `serve` and `diagnose`, `--verbose` changes the default to `DEBUG`. An explicit `RUST_LOG` takes precedence. Examples include `RUST_LOG=warn` for warnings and errors, `RUST_LOG=trace` for framing and retry details, and `RUST_LOG=off` to silence logs. Use a module filter such as `RUST_LOG=info,tibber_victron_ems_linux::gx_client=trace` to follow one component.
+
+Logs can include transaction IDs, register addresses, exception codes and message lengths. They omit raw frames, register values and installation identifiers. The diagnostic report itself can contain site data, so review it before sharing.
+
 ## Project decisions
 
 - Linux development workstation first, including temporary operation; ESP32-C6 is the eventual standalone target.
