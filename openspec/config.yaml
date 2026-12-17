@@ -1,0 +1,24 @@
+schema: spec-driven
+context: |
+  Project: Tibber Battery EMS, a local Rust gateway between a Tibber Bridge and Victron GX.
+  Greenfield: no implemented behavior is assumed. Multi RS Solar 48/6000 with integrated MPPT first.
+  Linux development workstation is the full temporary operational target; ESP32-C6 is the final embedded target.
+  Use hexagonal architecture, one inbound port per use case, meaningful method names, domain-specific services and explicit outbound ports.
+  Keep domain and protocol logic portable and no_std-capable; isolate runtime, networking, persistence and clocks.
+  Default is observation/simulation; no physical writes without operator authorization and commissioning gates.
+  Do not assume official Tibber compatibility, grid-services eligibility, firmware behavior or a verified Solis register meaning from community code.
+  Treat BMS, inverter and grid-code limits as mandatory. Never bypass them. Only one active control owner.
+  Use English for technical artifacts and Rust identifiers.
+  Generate no_std Victron register definitions from revision-pinned official attributes.csv and unitid2di.csv; preserve source and license provenance.
+  Distinguish upstream metadata, actual installed firmware support, and commissioned control behavior. D-Bus-only features are not Modbus features.
+  Read AGENTS.md and docs/research/victron-upstream.md before changing protocol or control behavior.
+rules:
+  proposal:
+    - Identify scope, non-goals and capability names.
+  specs:
+    - Use SHALL and testable WHEN/THEN scenarios; distinguish measured evidence from assumptions.
+  design:
+    - Record alternatives, safety behavior, verification gates and rollback.
+  tasks:
+    - Keep all physical-control tasks gated on explicit approval and hardware verification.
+    - Include a verification method for each task; do not mark unexecuted tests complete.

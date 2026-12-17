@@ -1,0 +1,72 @@
+# Solis Compatibility
+
+## Purpose
+
+Provide a versioned experimental Solis-compatible interface with traceable register mappings and measured Tibber Bridge interoperability.
+
+## ADDED Requirements
+
+### Requirement: Inverter profile
+
+The server SHALL expose a configurable S6-EH1P or S6-EH3P emulation profile with internally consistent identity data and a locally unique test identifier.
+
+#### Scenario: Single phase profile
+
+- **WHEN** the operator selects the S6-EH1P profile
+- **THEN** register 35000 returns 2030
+
+#### Scenario: Three phase profile
+
+- **WHEN** the operator selects the S6-EH3P profile
+- **THEN** register 35000 returns 2050
+
+### Requirement: Telemetry register mapping
+
+The server SHALL encode validated telemetry using a versioned register map with explicit units, signedness, scaling and validity rules.
+
+#### Scenario: Grid import
+
+- **WHEN** Victron reports 800 W of grid import
+- **THEN** the verified Solis grid power register represents -800 W
+
+#### Scenario: Battery power
+
+- **WHEN** Victron reports +2500 W charging
+- **THEN** the candidate signed battery power mapping encodes +2500 W after its profile is verified
+
+### Requirement: Unverified data handling
+
+Unknown, missing or stale telemetry SHALL NOT be silently represented as valid zero or invented energy readings. Any compatibility placeholder SHALL be explicit, evidence-backed and prohibited from operational use if safety-critical.
+
+#### Scenario: Missing SOC
+
+- **WHEN** the latest SOC sample is invalid
+- **THEN** the profile returns its documented unavailable response and active control is blocked
+
+#### Scenario: Unverified register
+
+- **WHEN** an undocumented register is requested
+- **THEN** the configured profile returns the documented exception or test-only placeholder and records the request
+
+### Requirement: Capability advertisement
+
+The gateway SHALL advertise dispatch capabilities for live operation only when the corresponding behaviors have been verified and enabled for the selected profile.
+
+#### Scenario: Monitoring only
+
+- **WHEN** the gateway has not completed dispatch verification
+- **THEN** it does not advertise an operational dispatch capability
+
+#### Scenario: Laboratory emulation
+
+- **WHEN** the operator selects isolated simulation
+- **THEN** candidate signatures may be exposed to a permitted test client with no physical-write path
+
+### Requirement: Compatibility evidence
+
+The project SHALL distinguish vendor definitions, field observations, reference implementation behavior and unverified assumptions in its register database.
+
+#### Scenario: Conflicting register definitions
+
+- **WHEN** the two reference projects disagree about a SOC or energy register
+- **THEN** the entry remains unresolved until supported by independent evidence

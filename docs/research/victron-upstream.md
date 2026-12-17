@@ -1,0 +1,63 @@
+# Victron upstream research — v0.2
+
+Static source review; not a certification of the installed GX or inverter. Use these pins as implementation inputs, and record actual deployed versions separately. No upstream files are vendored yet; fetching and hash verification are implementation tasks.
+
+## Source manifest
+
+| Repository | Revision | License | Purpose |
+|---|---|---|---|
+| [dbus_modbustcp](https://github.com/victronenergy/dbus_modbustcp/tree/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d) | `205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d` | MIT, Victron Energy BV 2014 | Official wire metadata and server behavior |
+| [dbus-acsystem](https://github.com/victronenergy/dbus-acsystem/tree/d6db5161eb5734796a49f24df00629dbf66ca30b) | `d6db5161eb5734796a49f24df00629dbf66ca30b` (v0.49) | MIT, Victron Energy BV 2024 | Multi RS/HS19 aggregation and control |
+| [libpowerguard](https://github.com/victronenergy/libpowerguard) | Not independently reviewed or pinned | Verify before reuse | Future research only |
+| [aiovelib](https://github.com/victronenergy/aiovelib) | Not independently reviewed or pinned | Verify before reuse | D-Bus test infrastructure reference |
+
+Input files at the first pin: [attributes.csv](https://raw.githubusercontent.com/victronenergy/dbus_modbustcp/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/attributes.csv) (Git blob `50de642a6e989b22cf30586b352251a92670ecbb`, not SHA-256), [unitid2di.csv](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/unitid2di.csv), [LICENSE.md](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/LICENSE.md). Preserve original copyright and MIT notices when redistributing sources or substantial derived code. Record SHA-256 after acquiring the exact input files; do not invent hashes. The upstream XLSX is a human-readable cross-check, not the primary generator input.
+
+## Register metadata and codec evidence
+
+The reviewed CSV has 1,016 nonempty records, including 55 reserved rows and 159 marked W; records are not individual words. Eight fields: service, D-Bus path, D-Bus type, unit/description, decimal PDU start address, wire type, scale divisor, access. Public numeric types in this snapshot include int16/uint16/int32/uint32; strings and reserved ranges carry lengths; internal markers must be handled explicitly. Repeated paths may have different addresses/scales. Review [mappings.cpp](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/mappings.cpp) for parser, width, access, scaling, and conversions. Decode raw/scale; encode physical×scale; signed two's complement, bytes big endian, high word first. The client should reject unsafe overflows rather than copy every server coercion.
+
+The C++ server inserts these special mappings independently of ordinary CSV imports. Explicitly classify them; none is required for battery control without separate evidence.
+
+| Address | Behavior |
+|---|---|
+| 777 | Computed solar charger PV current, signed 16-bit, scale 10; power divided by voltage |
+| 830–833 | System date/time U64 |
+| 834–835 | System firmware U32, special conversion |
+| 3214 | Genset error summary |
+| 5202 | DC genset error summary |
+
+Unit ID lookup first attempts the service type and direct device instance, then the translation table if absent/disconnected. Examples: 100→0, 225→512, 223→277, 224→278, 227→276. Never truncate Device Instance to a byte. Use actual service identity, not just numerical address. [backend.cpp](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/backend.cpp) handles FC03, FC04, FC06, FC16; illegal function 0x01, invalid address/permission 0x02, invalid quantity 0x03, unavailable service 0x0A. Other firmware may differ. The examined mappings.cpp returns zero for invalid QVariant data and 0xFFFF for reserved words. Do not universally interpret 0xFFFF as invalid signed data (-1 is a legitimate signed value). A fresh poll timestamp is not evidence that the underlying measurement is valid or fresh. Validate on site.
+
+Read-only test vector (hypothetical response): request `00 01 00 00 00 06 64 03 03 4A 00 01` reads system Unit ID 100 register 842; response `00 01 00 00 00 05 64 03 02 FA 24` decodes to -1500 W. No hardware capture implied.
+
+## AC-system behavior
+
+Sources: [AGENTS.md](https://github.com/victronenergy/dbus-acsystem/blob/d6db5161eb5734796a49f24df00629dbf66ca30b/AGENTS.md), [README](https://github.com/victronenergy/dbus-acsystem/blob/d6db5161eb5734796a49f24df00629dbf66ca30b/README.md), [dbus-acsystem.py](https://github.com/victronenergy/dbus-acsystem/blob/d6db5161eb5734796a49f24df00629dbf66ca30b/dbus-acsystem.py), [rsservice.py](https://github.com/victronenergy/dbus-acsystem/blob/d6db5161eb5734796a49f24df00629dbf66ca30b/rsservice.py). Service monitors multi (Multi RS/HS19, not Inverter RS); groups by N2kSystemInstance; aggregates every second, synchronizes settings and publishes one AC-system leader per group. AC setpoint is divided among AC-connected units, not blindly by phase count; no connected unit can mean an accepted call without actuation. Inverter power is divided across all units, discharge setpoint proportionally by discharge capacity. The gateway must not duplicate distribution. `ForcedItem` propagates repeated unchanged setpoints and selected controls; preserve commissioned refresh behavior. Multi RS Dynamic ESS support check in v0.49 uses product IDs 0xA440–0xA47F and firmware >=0x11713 (all units must meet their applicable threshold). This is a Dynamic ESS capability check, not a general external-control minimum firmware. The capability path has no mapping in the reviewed CSV.
+
+| D-Bus path | multi register | acsystem register |
+|---|---|---|
+| /Settings/Ess/Mode | 4609 | 4921 |
+| /Ess/AcPowerSetpoint | 4610–4611 | 4922–4923 |
+| /Ess/DisableFeedIn | 4612 | 4924 |
+| /Ess/DisableCharge | 4613 | Not mapped |
+| /Settings/Ess/MinimumSocLimit | 4614 | Not mapped |
+| /Ess/Sustain | 4615 | Not mapped |
+| /Ess/ActiveSocLimit | Not mapped | 4925 |
+| /Ess/DisableDischarge | Not mapped | Not mapped |
+| /Ess/UseInverterPowerSetpoint | Not mapped | Not mapped |
+| /Ess/InverterPowerSetpoint | Not mapped | Not mapped |
+| /Ess/BatteryDischargeSetpoint | Not mapped | Not mapped |
+| /Ess/BatteryDischargeCapacity | Not mapped | Not mapped |
+| /Capabilities/HasDynamicEssSupport | Not mapped | Not mapped |
+| /Ess/AcPowerConsumeLimit, /Ess/AcPowerFeedInLimit, /PowerGuard/* | Not mapped | Not mapped |
+
+All rows refer to the specific pinned CSV. D-Bus existence is not Modbus accessibility. No proposed MQTT or D-Bus adapter in initial scope. Inverter conversion power differs from actual battery power with integrated MPPT; BatteryDischargeSetpoint units/semantics and firmware support need further research. AC setpoint is the initial candidate; select actual mode, Unit ID, verified feedback, release and fallback in commissioning. DisableCharge is not proven equivalent to grid-charge prohibition while retaining PV charging.
+
+## PowerGuard — research only
+
+In v0.49, directions Consumption and Production are published only when all units expose the corresponding limit path and phase count is known. Limits at the metering point are sent in full to every unit, not split. Current limits convert to power using the most restrictive phase (nominal 230 V fallback in the upstream algorithm); use the most restrictive power/current limit. Upstream refreshes active limits every 20 seconds; units invalidate these limit paths after 60 seconds without renewal. These statements apply to PowerGuard, not arbitrary AC setpoints. Invalidation removes a limit and is not intrinsically a safe fallback. Candidate relationship to Solis 44102–44104 remains unverified. No fabricated Modbus addresses or live PowerGuard operations in v0.2.
+
+## Validation and tests
+
+The upstream `test/mapping_test.h`, CSV overlap/gap/column validation, `test/sim/`, and AC-system `tests/test_acsystem.py` / `tests/test_powerguard.py` offer fixture ideas. The latter cover leader creation, topology, energy-meter support, direction availability, limit propagation and refresh. Source/tests were read, not executed. Build independent Linux fixtures with explicit source validity and fake monotonic time; do not claim installed firmware behavior based solely on source. Live actuation remains blocked pending all commissioning requirements.

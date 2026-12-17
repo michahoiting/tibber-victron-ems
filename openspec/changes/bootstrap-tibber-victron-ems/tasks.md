@@ -1,0 +1,78 @@
+# Implementation plan
+
+All tasks are initially unchecked. Implement in order; a blocked physical-control gate does not block simulation work. Do not mark a test as passed without its recorded result. Split into smaller OpenSpec changes if needed, retaining the requirements and traceability.
+
+## 1. Foundation and research
+
+- [ ] 1.1 Initialize Cargo workspace, establish dependency boundaries and coding conventions; verify `cargo check --workspace` on Linux.
+- [ ] 1.2 Add machine-readable register registry with provenance, validity and profile fields; validate schema and compare against `docs/research/register-evidence.md`.
+- [ ] 1.3 Pin reference source revisions and applicable licenses; record unresolved Solis definitions and firmware assumptions; review every initial register entry.
+- [ ] 1.4 Create site configuration schema, explicit modes and physical-write gate defaulting to disabled; test invalid configs and restart behavior.
+- [ ] 1.5 Add CI for formatting, clippy, unit tests and portable core compile; verify local reproducibility.
+- [ ] 1.6 Vendor exact pinned Victron CSVs and MIT notice; record Git revision and SHA-256 hashes, and verify offline input integrity.
+- [ ] 1.7 Implement host register generator and no_std victron-registers crate; validate eight columns, widths, aliases, overlaps, scaling, reserved/internal exclusion and explicit C++ exceptions; test deterministic output and drift check.
+- [ ] 1.8 Implement typed register access and checked encoding/decoding; test sign, fractional/negative scale, boundaries, permissions, and no_std compilation. Review generated definitions against upstream fixtures.
+
+## 2. Modbus and simulator on Linux
+
+- [ ] 2.1 Implement bounded MBAP/PDU codec and TCP stream parser; test fragmentation, coalescing, invalid lengths and transaction IDs.
+- [ ] 2.2 Implement FC03/04/06/16 and register access rules; test exceptions, protected fields, transaction atomicity and maximum quantities.
+- [ ] 2.3 Implement shared signed/unsigned register codecs; test boundary values, sign extension, word order and scaling.
+- [ ] 2.4 Implement fake GX/plant with SOC, load, PV, battery limits, losses and communication faults; verify deterministic scenarios.
+- [ ] 2.5 Implement Linux TCP server, configuration and CLI diagnostics; verify concurrent bounded clients on a configurable local port.
+- [ ] 2.6 Implement Solis simulation profile and candidate mapping with unavailable-value policy; replay observed read sequences and compare register fixtures.
+
+## 3. Multi RS telemetry (read-only)
+
+- [ ] 3.1 Implement GX client with deadlines, validated responses and backoff; test wrong transaction IDs, exceptions, lost responses and reconnect.
+- [ ] 3.2 Implement configured/discovered Unit ID selection and read-only capability probe; validate on fake GX and then actual GX with operator authorization.
+- [ ] 3.3 Implement system telemetry and quality timestamps; compare battery power, SoC, grid and load with Victron reference displays.
+- [ ] 3.4 Implement Multi RS integrated MPPT totals, tracker metrics and daily energy; test scale, reset behavior and no double count.
+- [ ] 3.5 Add stale, missing, invalid and inconsistent sample handling; fault-injection tests must prove that missing data cannot enable control, including ambiguous successful zero responses.
+- [ ] 3.6 Implement Unit ID translation with direct-match precedence and discovered service identity; verify mapping 100→0 and 225→512, wrong service, missing service and collisions.
+- [ ] 3.7 Implement firmware/topology capability record and read-only detection; compare `multi` and `acsystem` paths against pinned CSV; test D-Bus-only features stay unsupported over Modbus.
+- [ ] 3.8 Read and validate actual BMS voltage, charge/discharge current limits and available alarms/permissions from commissioned battery service; test zero and unavailable limits, conservative power conversion and source disagreement.
+
+## 4. Bridge interoperability research (no physical writes)
+
+- [ ] 4.1 Verify applicable Tibber permissions and terms before any real Bridge/account integration; record scope of authorized testing or keep work in local simulation.
+- [ ] 4.2 If authorized, connect Bridge only to an isolated simulator; capture identification, FC03/04 reads, FC06/16 writes and timing with Wireshark or equivalent. Record firmware and selected profile.
+- [ ] 4.3 Compare captures to both reference projects; resolve identity, energy, SOC, battery-power and dispatch mappings or explicitly flag unknowns. Produce sanitized replay fixtures.
+- [ ] 4.4 Determine dispatch enable, atomic commit, lease renewal, mode and function flag semantics; record evidence for each, or disable unsupported live features.
+- [ ] 4.5 Test profile compatibility and truthful status using replay; do not treat successful discovery as proof of control or reward eligibility.
+
+## 5. Portable dispatch and battery controller
+
+- [ ] 5.1 Implement explicit dispatch state machine and atomic command staging; verify partial writes, unsupported flags, invalid targets and mode transitions.
+- [ ] 5.2 Implement monotonic command lease and independent watchdog; verify expiry with no traffic and read-only traffic, renewals, restart and wraparound.
+- [ ] 5.3 Implement power-balance feed-forward and bounded PI feedback; verify charge/discharge examples and simulated disturbances, anti-windup and actual-output slew limits.
+- [ ] 5.4 Implement dynamic BMS/inverter/site constraints, SoC limits, export restrictions and PV-only charging; test saturation, wrong signs, invalid limits and changing surplus.
+- [ ] 5.5 Implement operator arm/disarm, exclusive control and fault latch; test zero physical writes while unarmed, no automatic re-arm and conflict handling.
+- [ ] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
+
+## 6. Multi RS physical-control adapter and gated commissioning
+
+- [ ] 6.1 Implement candidate actuator against mock GX, including capability checks, readback, verified release contract and bounded writes; test failure at every transition.
+- [ ] 6.1a Implement periodic unchanged setpoint refresh and actual-response verification on mock GX; test lease expiry, lost AC connection, topology changes, no-write mode and missed refresh. Do not assume PowerGuard expiry equals ESS fallback.
+- [ ] 6.2 Record actual Multi RS variant, firmware, GX version, BMS, Unit IDs, wiring/measurement topology and approved site limits; complete the commissioning preflight checklist.
+- [ ] 6.3 Obtain explicit operator approval and applicable provider authorization for the intended test. Verify native control path, timeout, grid charging and release behavior in supervised restricted-power commissioning with competing controllers disabled. Stop if any prerequisite fails.
+- [ ] 6.4 Verify BMS/SOC limits, import/export permissions, sign/scale, actual battery tracking and integrated MPPT behavior at bounded approved power; record results.
+- [ ] 6.5 Test Bridge silence, GX disconnect, process crash, reboot, invalid telemetry and release failure; verify independent native fallback and no unapproved automatic re-arm.
+- [ ] 6.6 Approve Linux live operation only after all hard gates pass; document runbook, rollback, monitoring and remaining unsupported features.
+
+## 7. ESP32-C6 target
+
+- [ ] 7.1 Run an ESP32-C6 build spike; pin compatible esp-hal/Embassy/network tooling and document target toolchain and flash layout.
+- [ ] 7.2 Implement Wi-Fi and bounded async TCP adapters, monotonic clock, configuration storage and logging; verify on hardware without physical writes.
+- [ ] 7.3 Run common protocol/control vectors on Linux and target; measure memory, stack, timing, reconnection and watchdog behavior.
+- [ ] 7.4 Test brownout/reset, Wi-Fi loss, configuration corruption and power restoration; verify boot unarmed and safe device fallback.
+- [ ] 7.5 Repeat live commissioning gates on ESP32-C6, with Linux disarmed; document cutover and tested rollback.
+
+## 8. Acceptance and documentation
+
+- [ ] 8.1 Maintain requirement-to-test traceability; record passed, failed, blocked and not-run cases, including all scenarios in the delta specs.
+- [ ] 8.2 Publish verified register profiles, limitations, installation/runbook and source attribution. Do not claim official compatibility or Grid Rewards eligibility without independent confirmation.
+- [ ] 8.3 Review Rust architecture, safety and dependency licenses; validate OpenSpec and archive only after implemented behavior matches the approved specs.
+
+- [ ] 8.4 Review upstream provenance, generated output drift, capability coverage and AGENTS.md compliance; record unsupported functions and verify that no D-Bus-only feature is silently exposed over Modbus.
+- [ ] 8.5 Research future PowerGuard and alternative D-Bus/MQTT strategies using official source and simulator only; record findings and open a separate change if warranted. No implementation or hardware enablement in this change.
