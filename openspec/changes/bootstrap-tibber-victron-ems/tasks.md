@@ -17,12 +17,13 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 
 ## 2. Modbus and simulator on Linux
 
-- [ ] 2.1 Implement bounded MBAP/PDU codec and TCP stream parser; test fragmentation, coalescing, invalid lengths and transaction IDs.
-- [ ] 2.2 Implement FC03/04/06/16 and register access rules; test exceptions, protected fields, transaction atomicity and maximum quantities.
-- [ ] 2.3 Implement shared signed/unsigned register codecs; test boundary values, sign extension, word order and scaling.
-- [ ] 2.4 Implement fake GX/plant with SOC, load, PV, battery limits, losses and communication faults; verify deterministic scenarios.
-- [ ] 2.5 Implement Linux TCP server, configuration and CLI diagnostics; verify concurrent bounded clients on a configurable local port.
-- [ ] 2.6 Implement Solis simulation profile and candidate mapping with unavailable-value policy; replay observed read sequences and compare register fixtures.
+- [x] 2.1 Implement bounded MBAP/PDU codec and TCP stream parser; test fragmentation, coalescing, invalid lengths and transaction IDs.
+- [x] 2.2 Implement FC03/04/06/16 and register access rules; test exceptions, protected fields, transaction atomicity and maximum quantities.
+- [x] 2.3 Implement shared signed/unsigned register codecs; test boundary values, sign extension, word order and scaling.
+- [x] 2.4 Implement fake GX/plant with SOC, load, PV, battery limits, losses and communication faults; verify deterministic scenarios.
+- [x] 2.5 Implement Linux TCP server, configuration and CLI diagnostics; verify concurrent bounded clients on a configurable local port.
+- [x] 2.6 Implement Solis simulation profile and candidate mapping with unavailable-value policy; replay observed read sequences and compare register fixtures.
+  - Chapter 2 verification passed locally with `bash scripts/check-foundation.sh` (32 tests, fixture coverage for 18 observed read spans and portable protocol compilation) and `openspec validate bootstrap-tibber-victron-ems --strict`. A CLI smoke test opened both loopback listeners and verified an identity read and a fake GX battery-power read. No physical hardware was contacted.
 
 ## 3. Multi RS telemetry (read-only)
 

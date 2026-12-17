@@ -79,6 +79,20 @@ def main():
         validate_span(block["address"], block["words"])
         require(block["source"] == "solis_probe" and block["function"] in (3, 4), "invalid observation")
     require(len(registry["solis_observed_poll_blocks"]) == 18, "observed blocks differ from evidence review")
+    expected_reads = {
+        (block["function"], block["address"], block["words"])
+        for block in registry["solis_observed_poll_blocks"]
+    }
+    fixture_path = ROOT / "crates/protocol-solis/tests/observed-reads.csv"
+    with fixture_path.open(newline="") as file:
+        replay_reads = [
+            (int(row["function"]), int(row["address"]), int(row["words"]))
+            for row in csv.DictReader(file)
+        ]
+    require(
+        len(replay_reads) == len(expected_reads) and set(replay_reads) == expected_reads,
+        "Solis replay fixtures must cover each observed register span exactly once",
+    )
     validate_rows(registry["solis_candidates"], {"s6_eh1p_candidate", "s6_eh3p_candidate"}, sources, solis=True)
     victron = registry["victron_reviewed_profile"]
     validate_rows(victron, {"multi_rs_solar_48_6000"}, sources, solis=False)
