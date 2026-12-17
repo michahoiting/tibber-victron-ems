@@ -6,13 +6,14 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 
 - [x] 1.1 Initialize Cargo workspace, establish dependency boundaries and coding conventions; verify `cargo check --workspace` on Linux.
   - Verified on Linux with `cargo fmt --all -- --check`, `cargo check --workspace --locked --offline`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, and `cargo test --workspace --locked --offline` (5 passed). The portable domain also passed `cargo check -p tibber-victron-ems-domain --target riscv32imac-unknown-none-elf --locked --offline`.
-- [ ] 1.2 Add machine-readable register registry with provenance, validity and profile fields; validate schema and compare against `docs/research/register-evidence.md`.
-- [ ] 1.3 Pin reference source revisions and applicable licenses; record unresolved Solis definitions and firmware assumptions; review every initial register entry.
-- [ ] 1.4 Create site configuration schema, explicit modes and physical-write gate defaulting to disabled; test invalid configs and restart behavior.
-- [ ] 1.5 Add CI for formatting, clippy, unit tests and portable core compile; verify local reproducibility.
-- [ ] 1.6 Vendor exact pinned Victron CSVs and MIT notice; record Git revision and SHA-256 hashes, and verify offline input integrity.
-- [ ] 1.7 Implement host register generator and no_std victron-registers crate; validate eight columns, widths, aliases, overlaps, scaling, reserved/internal exclusion and explicit C++ exceptions; test deterministic output and drift check.
-- [ ] 1.8 Implement typed register access and checked encoding/decoding; test sign, fractional/negative scale, boundaries, permissions, and no_std compilation. Review generated definitions against upstream fixtures.
+- [x] 1.2 Add machine-readable register registry with provenance, validity and profile fields; validate schema and compare against `docs/research/register-evidence.md`.
+- [x] 1.3 Pin reference source revisions and applicable licenses; record unresolved Solis definitions and firmware assumptions; review every initial register entry.
+- [x] 1.4 Create site configuration schema, explicit modes and physical-write gate defaulting to disabled; test invalid configs and restart behavior.
+- [x] 1.5 Add CI for formatting, clippy, unit tests and portable core compile; verify local reproducibility.
+- [x] 1.6 Vendor exact pinned Victron CSVs and MIT notice; record Git revision and SHA-256 hashes, and verify offline input integrity.
+- [x] 1.7 Implement host register generator and no_std victron-registers crate; validate eight columns, widths, aliases, overlaps, scaling, reserved/internal exclusion and explicit C++ exceptions; test deterministic output and drift check.
+- [x] 1.8 Implement typed register access and checked encoding/decoding; test sign, fractional/negative scale, boundaries, permissions, and no_std compilation. Review generated definitions against upstream fixtures.
+  - Chapter 1 verification passed locally with `bash scripts/check-foundation.sh` (snapshot hashes, 40 Solis candidates and 51 reviewed Victron mappings, generated output, formatting, Clippy, 17 tests, workspace check and bare-metal RISC-V compile) and `openspec validate bootstrap-tibber-victron-ems --strict`. Simulated configuration and static source checks only. Physical compatibility and commissioning remain unverified.
 
 ## 2. Modbus and simulator on Linux
 

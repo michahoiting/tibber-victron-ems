@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+(cd vendor/victron/dbus_modbustcp && sha256sum --check SHA256SUMS)
+python3 scripts/check-register-registry.py
+cargo fetch --locked
+cargo fmt --all -- --check
+cargo check --workspace --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo test --workspace --locked --offline
+cargo run --locked --offline -p victron-register-generator -- --check
+cargo check --locked --offline --target riscv32imac-unknown-none-elf \
+  -p tibber-victron-ems-domain \
+  -p tibber-victron-ems-application \
+  -p tibber-victron-ems-victron-registers
