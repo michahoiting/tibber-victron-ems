@@ -29,15 +29,15 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 
 - [x] 3.1 Implement GX client with deadlines, validated responses and backoff; test wrong transaction IDs, exceptions, lost responses and reconnect.
 - [x] 3.2 Implement configured/discovered Unit ID selection and read-only capability probe; validate on fake GX and then actual GX with operator authorization.
-- [ ] 3.3 Implement system telemetry and quality timestamps; compare battery power, SoC, grid and load with Victron reference displays.
-  - Implementation and simulator checks passed. Authorized real GX FC03 reads confirmed battery direction and matched the external grid meter on phase signs. Comparison with the Victron reference display remains pending.
+- [x] 3.3 Implement system telemetry and quality timestamps; compare battery power, SoC, grid and load with Victron reference displays.
+  - Implementation and simulator checks passed. FC03 readings and the operator's Victron display agreed on discharge, per-phase grid directions, near-zero net exchange and approximate SoC and load. The samples were a few minutes apart.
 - [x] 3.4 Implement Multi RS integrated MPPT totals, tracker metrics and daily energy; test scale, reset behavior and no double count.
 - [x] 3.5 Add stale, missing, invalid and inconsistent sample handling; fault-injection tests must prove that missing data cannot enable control, including ambiguous successful zero responses.
 - [x] 3.6 Implement Unit ID translation with direct-match precedence and discovered service identity; verify mapping 100→0 and 225→512, wrong service, missing service and collisions.
 - [x] 3.7 Implement firmware/topology capability record and read-only detection; compare `multi` and `acsystem` paths against pinned CSV; test D-Bus-only features stay unsupported over Modbus.
   - Chapter 3 verification passed locally with `bash scripts/check-foundation.sh` (43 tests, source checks and portable core compile), `openspec validate bootstrap-tibber-victron-ems --strict` and an observation CLI check against the fake GX. The real GX system and Multi RS responded to the authorized FC03 reads. No write request was sent.
-- [ ] 3.8 Read and validate actual BMS voltage, charge/discharge current limits and available alarms/permissions from commissioned battery service; test zero and unavailable limits, conservative power conversion and source disagreement.
-  - Decoder and directional ceiling tests passed with synthetic fixtures. Live BMS service identity and commissioning evidence are still required.
+- [x] 3.8 Read and validate actual BMS voltage, charge/discharge current limits and available alarms/permissions from commissioned battery service; test zero and unavailable limits, conservative power conversion and source disagreement.
+  - The operator's service inventory and battery monitor identified the active BMS. FC03 confirmed voltage, SoC and directional current limits. Zero-valued permissions and alarms remain ambiguous and cannot authorize actuation. Decoder and ceiling fixtures passed. Physical commissioning remains separate.
 
 ## 4. Bridge interoperability research (no physical writes)
 

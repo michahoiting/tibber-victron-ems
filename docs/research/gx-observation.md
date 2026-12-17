@@ -18,6 +18,10 @@ The adapter checks a direct service and Device Instance match before consulting 
 
 ## Verification status
 
-The read-only client and observation CLI were tested against the fake GX. An operator-authorized FC03 check also confirmed replies from the installed GX system and Multi RS services. System battery direction was consistent with signed power, and the system and grid-meter registers had matching phase signs with small sample-to-sample magnitude differences. This is a Modbus cross-check. The Victron display comparison and live BMS verification are still pending. Installation addresses, identifiers and site measurements are kept outside the repository.
+The read-only client and observation CLI were tested against the fake GX. Operator-authorized FC03 checks confirmed replies from the installed GX system, Multi RS, AC-system and identified CAN-bus battery services. The GX service screen and battery monitor metadata agreed with the pinned Unit ID translation.
+
+The operator's Victron display showed battery discharge, near-zero net grid exchange, and the same per-phase grid directions as the Modbus observation. Battery power, SoC, and AC load were close across the two observations. They were taken a few minutes apart, so this checks direction, scale and approximate agreement at the observed operating point.
+
+The live BMS voltage and SoC agreed with the GX system readings at their respective resolutions. The directional current limits returned nonzero readings. The permission and alarm fields returned zeros that could represent missing source data, and remain ambiguous. This completes the read-only validation. It leaves operational permission and alarm clearance for commissioning and authorizes no actuation. Installation addresses, identifiers and raw site measurements are kept outside the repository.
 
 References: [Victron GX Modbus manual](https://www.victronenergy.com/live/ccgx:modbustcp_faq), [pinned metadata](../../vendor/victron/dbus_modbustcp/SOURCE.md), and [pinned direct and fallback service resolution](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/mappings.cpp#L712-L731).
