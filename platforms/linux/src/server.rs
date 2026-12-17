@@ -1,12 +1,16 @@
 use crate::config::Config;
-use log::{debug, trace};
+use log::{debug, trace, warn};
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tibber_victron_ems_domain::BatteryPower;
-use tibber_victron_ems_protocol_modbus::{Adu, MAX_ADU_BYTES, StreamDecoder, respond};
+use tibber_victron_ems_protocol_modbus::{
+    Adu, Exception, MAX_ADU_BYTES, RegisterTable, Registers, StreamDecoder, respond,
+};
 use tibber_victron_ems_protocol_solis::{DispatchRegisters, SimulationRegisters, Telemetry};
-use tibber_victron_ems_simulator::{FakeGx, GxFault, Plant, PlantConfig};
+use tibber_victron_ems_simulator::{
+    FakeGx, GxFault, Plant, PlantConfig, controlled::ControlledDispatch,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
@@ -23,6 +27,7 @@ pub enum Endpoint {
 pub struct Simulation {
     plant: Plant,
     solis: SimulationRegisters,
+    dispatch: Option<ControlledDispatch>,
     started: std::time::Instant,
 }
 
@@ -45,8 +50,12 @@ impl Simulation {
                     format!("invalid Solis test configuration: {error:?}"),
                 )
             })?;
+        let dispatch = config
+            .simulate_dispatch
+            .then(|| ControlledDispatch::new(&plant));
         Ok(Self {
             plant,
+            dispatch,
             solis,
             started: std::time::Instant::now(),
         })
@@ -57,9 +66,34 @@ impl Simulation {
     }
 
     fn respond(&mut self, endpoint: Endpoint, request: &Adu) -> Adu {
-        let now = self.started.elapsed().as_secs().saturating_add(1);
-        let elapsed = now.saturating_sub(self.telemetry().sample_second);
-        self.plant.advance(elapsed.min(u64::from(u32::MAX)) as u32);
+        let now_ms = self.elapsed_ms();
+        self.respond_at(endpoint, request, now_ms)
+    }
+
+    fn elapsed_ms(&self) -> u64 {
+        self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
+    }
+
+    fn tick_at(&mut self, now_ms: u64) {
+        if let Some(dispatch) = self.dispatch.as_mut() {
+            let previous = dispatch.suspension();
+            if let Some(reason) = dispatch.tick(now_ms, &mut self.plant) {
+                warn!("Simulated dispatch released reason={reason:?}");
+            }
+            if let Some(reason) = dispatch
+                .suspension()
+                .filter(|reason| Some(*reason) != previous)
+            {
+                warn!("Simulated dispatch suspended reason={reason:?}");
+            }
+        } else {
+            let elapsed = (now_ms / 1000 + 1).saturating_sub(self.telemetry().sample_second);
+            self.plant.advance(elapsed.min(u64::from(u32::MAX)) as u32);
+        }
+    }
+
+    fn respond_at(&mut self, endpoint: Endpoint, request: &Adu, now_ms: u64) -> Adu {
+        self.tick_at(now_ms);
         if endpoint == Endpoint::Gx {
             return respond(request, &mut FakeGx(&self.plant));
         }
@@ -72,8 +106,53 @@ impl Simulation {
             pv_watts: Some(u32::from(sample.pv_watts)),
             load_watts: Some(u32::from(sample.load_watts)),
         });
-        self.solis.update_telemetry(now, telemetry);
-        respond(request, &mut self.solis)
+        self.solis.update_telemetry(sample.sample_second, telemetry);
+        if let Some(dispatch) = self.dispatch.as_mut() {
+            respond(
+                request,
+                &mut SimulatedRegisters {
+                    telemetry: &mut self.solis,
+                    dispatch,
+                    plant: &mut self.plant,
+                    now_ms,
+                },
+            )
+        } else {
+            respond(request, &mut self.solis)
+        }
+    }
+}
+
+struct SimulatedRegisters<'a> {
+    telemetry: &'a mut SimulationRegisters,
+    dispatch: &'a mut ControlledDispatch,
+    plant: &'a mut Plant,
+    now_ms: u64,
+}
+
+impl Registers for SimulatedRegisters<'_> {
+    fn read_registers(
+        &mut self,
+        unit: u8,
+        table: RegisterTable,
+        address: u16,
+        words: &mut [u16],
+    ) -> Result<(), Exception> {
+        self.telemetry.read_registers(unit, table, address, words)
+    }
+
+    fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
+        self.dispatch
+            .write_registers(self.now_ms, self.plant, unit, address, words)
+    }
+}
+
+pub async fn run_watchdog(simulation: Arc<Mutex<Simulation>>) -> io::Result<()> {
+    loop {
+        sleep(Duration::from_millis(100)).await;
+        let mut simulation = simulation.lock().expect("simulation mutex");
+        let now = simulation.elapsed_ms();
+        simulation.tick_at(now);
     }
 }
 
@@ -183,6 +262,200 @@ mod tests {
     fn read_request(transaction: u16, unit: u8, function: u8, address: u16) -> Adu {
         let [hi, lo] = address.to_be_bytes();
         Adu::new(Identity { transaction, unit }, &[function, hi, lo, 0, 1]).unwrap()
+    }
+
+    fn single_write(unit: u8, address: u16, value: u16) -> Adu {
+        let [hi, lo] = address.to_be_bytes();
+        let [vhi, vlo] = value.to_be_bytes();
+        Adu::new(
+            Identity {
+                unit,
+                transaction: 2,
+            },
+            &[6, hi, lo, vhi, vlo],
+        )
+        .unwrap()
+    }
+
+    fn set_target(watts: i32, flags: u8) -> Adu {
+        let [hi, lo] = 44105_u16.to_be_bytes();
+        let [a, b, c, d] = watts.to_be_bytes();
+        Adu::new(
+            Identity {
+                unit: 1,
+                transaction: 3,
+            },
+            &[16, hi, lo, 0, 4, 8, 0, 9, a, b, c, d, 0, flags],
+        )
+        .unwrap()
+    }
+
+    fn battery_at(sim: &mut Simulation, ms: u64) -> i16 {
+        let request = read_request(4, 100, 3, 842);
+        let reply = sim.respond_at(Endpoint::Gx, &request, ms);
+        assert_eq!(&reply.pdu()[..2], &[3, 2]);
+        i16::from_be_bytes(reply.pdu()[2..4].try_into().unwrap())
+    }
+
+    fn controlled_simulation() -> Simulation {
+        Simulation::new(&Config {
+            simulate_dispatch: true,
+            ..Config::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn modbus_dispatch_changes_fake_gx_battery_and_expires_without_requests() {
+        let mut sim = controlled_simulation();
+        let enable = single_write(1, 44100, 1);
+        let target = set_target(1400, 0x11);
+        assert_eq!(sim.respond_at(Endpoint::Solis, &target, 0).pdu(), [0x90, 4]);
+        assert_eq!(
+            sim.respond_at(Endpoint::Solis, &enable, 0).as_bytes(),
+            enable.as_bytes()
+        );
+        assert_eq!(sim.respond_at(Endpoint::Solis, &target, 0).pdu()[0], 16);
+        assert_eq!(
+            sim.respond_at(Endpoint::Solis, &single_write(1, 44106, 3), 5)
+                .pdu(),
+            [0x86, 2]
+        );
+        assert_eq!(
+            sim.respond_at(Endpoint::Solis, &set_target(3100, 0x11), 10)
+                .pdu(),
+            [0x90, 3]
+        );
+        assert_eq!(
+            sim.respond_at(Endpoint::Gx, &single_write(100, 842, 0), 10)
+                .pdu(),
+            [0x86, 2]
+        );
+        assert_eq!(battery_at(&mut sim, 1000), 0);
+        let first = battery_at(&mut sim, 2000);
+        assert!((1..=750).contains(&first));
+        for ms in (3000..15_000).step_by(1000) {
+            assert!(battery_at(&mut sim, ms) > 0);
+        }
+        // No request arrives at the exact deadline.
+        sim.tick_at(15_000);
+        assert_eq!(sim.telemetry().battery_power.watts(), 0);
+        assert_eq!(battery_at(&mut sim, 16_000), 0);
+        assert_eq!(
+            sim.respond_at(Endpoint::Solis, &set_target(-1400, 0x11), 16_000)
+                .pdu()[0],
+            16
+        );
+        for ms in [17_000, 18_000, 19_000] {
+            sim.tick_at(ms);
+        }
+        assert!(battery_at(&mut sim, 19_000) < 0);
+        let disable = single_write(1, 44100, 0);
+        assert_eq!(
+            sim.respond_at(Endpoint::Solis, &disable, 19_100).as_bytes(),
+            disable.as_bytes()
+        );
+        assert_eq!(battery_at(&mut sim, 19_100), 0);
+    }
+
+    #[test]
+    fn closed_loop_compensates_losses_and_load_disturbances() {
+        let mut sim = controlled_simulation();
+        sim.respond_at(Endpoint::Solis, &single_write(1, 44100, 1), 0);
+        let command = set_target(1200, 0x11);
+        for second in 0..180 {
+            let time = second * 1000;
+            sim.tick_at(time);
+            if second % 10 == 0 {
+                assert_eq!(sim.respond_at(Endpoint::Solis, &command, time).pdu()[0], 16);
+            }
+            if second == 60 {
+                assert!((sim.telemetry().battery_power.watts() - 1200).abs() <= 5);
+                sim.plant.set_environment(1800, 500);
+            }
+            if second == 120 {
+                assert!((sim.telemetry().battery_power.watts() - 1200).abs() <= 5);
+                sim.plant.set_battery_limits(550, 1200);
+            }
+        }
+        assert!((500..=550).contains(&battery_at(&mut sim, 179_000)));
+    }
+
+    #[test]
+    fn pv_only_stops_charging_when_surplus_disappears() {
+        let mut sim = controlled_simulation();
+        sim.respond_at(Endpoint::Solis, &single_write(1, 44100, 1), 0);
+        let command = set_target(1400, 0x22);
+        assert_eq!(sim.respond_at(Endpoint::Solis, &command, 0).pdu()[0], 16);
+        sim.tick_at(1000);
+        assert!(battery_at(&mut sim, 2000) > 0);
+        assert!(sim.telemetry().grid_watts <= -50);
+        sim.plant.set_environment(800, 600);
+        sim.tick_at(3000);
+        assert_eq!(sim.telemetry().battery_power.watts(), 0);
+        assert_eq!(sim.telemetry().grid_watts, 200);
+        assert_eq!(battery_at(&mut sim, 4000), 0);
+    }
+
+    #[test]
+    fn day_long_run_stays_released_after_feedback_recovers() {
+        for fault in [
+            GxFault::Timeout,
+            GxFault::Disconnect,
+            GxFault::UnavailableTelemetry,
+        ] {
+            let mut sim = controlled_simulation();
+            let enable = single_write(1, 44100, 1);
+            let dispatch = set_target(1200, 0x11);
+            sim.respond_at(Endpoint::Solis, &enable, 0);
+            for second in 0..3600 {
+                let ms = second * 1000;
+                sim.tick_at(ms);
+                if second % 10 == 0 {
+                    assert_eq!(sim.respond_at(Endpoint::Solis, &dispatch, ms).pdu()[0], 16);
+                }
+            }
+            assert!(sim.telemetry().soc.percent() > 50);
+            assert!(sim.telemetry().battery_power.watts() > 0);
+            sim.plant.set_gx_fault(fault);
+            sim.tick_at(3_600_001);
+            assert_eq!(sim.telemetry().battery_power.watts(), 0);
+            let soc = sim.telemetry().soc;
+            sim.plant.set_gx_fault(GxFault::None);
+            for second in 3601..86_400 {
+                let ms = second * 1000;
+                sim.tick_at(ms);
+                if second % 3600 == 0 {
+                    assert_eq!(
+                        sim.respond_at(Endpoint::Solis, &enable, ms).pdu(),
+                        [0x86, 4]
+                    );
+                    assert_eq!(
+                        sim.respond_at(Endpoint::Solis, &dispatch, ms).pdu(),
+                        [0x90, 4]
+                    );
+                }
+            }
+            assert_eq!(battery_at(&mut sim, 86_400_000), 0);
+            assert_eq!(sim.telemetry().soc, soc);
+        }
+    }
+
+    #[test]
+    fn missed_scheduler_window_latches_failure_instead_of_replaying_commands() {
+        let mut sim = controlled_simulation();
+        sim.respond_at(Endpoint::Solis, &single_write(1, 44100, 1), 0);
+        let command = set_target(1200, 0x11);
+        sim.respond_at(Endpoint::Solis, &command, 0);
+        sim.tick_at(1000);
+        sim.tick_at(2000);
+        assert!(sim.telemetry().battery_power.watts() > 0);
+        sim.tick_at(13_000);
+        assert_eq!(sim.telemetry().battery_power.watts(), 0);
+        assert_eq!(
+            sim.respond_at(Endpoint::Solis, &command, 13_001).pdu(),
+            [0x90, 4]
+        );
     }
 
     async fn read_bytes<const N: usize>(socket: &mut TcpStream) -> [u8; N] {

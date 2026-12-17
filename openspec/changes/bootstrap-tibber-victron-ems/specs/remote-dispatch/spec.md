@@ -89,3 +89,17 @@ The gateway SHALL distinguish stored register values, accepted intent, active ph
 
 - **WHEN** a previously enabled dispatch expires
 - **THEN** status remains expired or inactive until an eligible new command is accepted
+
+### Requirement: Closed-loop simulation
+
+The opt-in loopback dispatch fixture SHALL apply complete synthetic intents to the simulated plant and expose its measured response on the read-only fake GX endpoint. The fixture SHALL retain an inactive advertised Solis dispatch capability.
+
+#### Scenario: Complete synthetic dispatch
+
+- **WHEN** an enabled fixture receives a valid complete synthetic charge or discharge command
+- **THEN** the controller drives the simulated plant within its limits and fake GX telemetry reflects the resulting signed battery power
+
+#### Scenario: Synthetic dispatch expires
+
+- **WHEN** the local lease deadline passes without a qualifying write
+- **THEN** the independent watchdog releases the simulated battery target without requiring another request
