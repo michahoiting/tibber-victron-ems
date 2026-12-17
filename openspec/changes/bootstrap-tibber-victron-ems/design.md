@@ -10,7 +10,7 @@ Two community projects provide complementary evidence: observed polling without 
 - Linux workstation is the first fully functional operational target; ESP32-C6 is the final target, not a Linux-dependent satellite.
 - Prioritize Multi RS Solar and integrated MPPT. Preserve extension points for future inverter profiles.
 - No cloud API emulation, reward claiming, spoofed physical certifications, BMS bypass, grid-code changes, or public Modbus service.
-- No initial dependency on Node-RED, MQTT, direct VE.Can or D-Bus. Those are research/alternative adapters only.
+- No production dependency on Node-RED, MQTT, direct VE.Can or D-Bus. Node-RED is a host-only test reference; the other interfaces remain research/alternative adapters.
 
 ## Decisions
 
@@ -37,7 +37,7 @@ vendor/victron/dbus_modbustcp/ # pinned input files, SOURCE.md and MIT license
 
 Inbound use cases: `ReadTelemetry`, `ReadRegisters`, `WriteDispatchRegisters`, `UpdateTelemetry`, `TickControl`, `ArmControl`, `DisarmControl`, `ReadDiagnostics`. Outbound ports: `TelemetrySource`, `EssActuator`, `MonotonicClock`, `ConfigurationStore`, `DiagnosticSink`. The Modbus adapter cannot directly call a physical ESS write. A single control task owns dispatch state, actuator and safety gates. Avoid unbounded channels; prefer bounded requests with explicit error/backpressure.
 
-Alternative: reuse the Node-RED flow. Rejected as the primary implementation because embedded portability, explicit safety behavior and reproducible tests are central goals. Node-RED remains a research reference.
+Alternative: reuse the Node-RED flow. Rejected as the primary implementation because embedded portability, explicit safety behavior and reproducible tests are central goals. Node-RED becomes a pinned, host-only behavioral oracle for differential testing; it is not a runtime dependency. See chapter 5A and [reference analysis](../../../docs/research/node-red-reference.md).
 
 ### D2 — Linux first; ESP32-C6 ready
 
@@ -110,3 +110,7 @@ Local CLI/status output: mode, lease, requested/limited/applied/observed power, 
 ## Open Questions
 
 These are verification items that block live control rather than decisions to guess during coding: exact Multi RS tracker generation, firmware/GX version, service Unit IDs, BMS limits and site constraints; authoritative Solis semantics and live write sequence; native timeout/fallback and readback; actual Tibber permission and compatible device enrollment. See commissioning checklist and register evidence. Linux simulation work can proceed while these are unresolved.
+
+## Reference conformance after chapter 5
+
+Reuse the merged portable controller, closed-loop simulation and synthetic fixtures. Run the pinned reference and Rust on distinct loopback ports, with all reference physical I/O, persistence and time mocked. Compare decoded replies, virtual state, intended outputs and deterministic timing; classify matches, deliberate deviations, unresolved cases and not-run cases. Existing safety requirements take precedence over reference behavior. No reference result establishes provider authorization or installed Multi RS compatibility. Host-only comparisons precede live commissioning; ESP32-C6 reuses portable vectors during chapter 7 without Node-RED.

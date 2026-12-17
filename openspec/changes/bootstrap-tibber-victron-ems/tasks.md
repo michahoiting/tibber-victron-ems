@@ -67,6 +67,20 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 - [x] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
   - Verified atomic Modbus dispatch and read-only fake GX response, then idle expiry in a loopback TCP smoke test (712 W to 0 W). Deterministic 24-hour runs covered timeout, disconnect and unavailable telemetry with no restart after recovery. Foundation checks (68 tests and portable build) and strict OpenSpec validation passed. Physical GX writes were not run.
 
+## 5A. Node-RED reference conformance (host-only)
+
+Chapter 5 was completed by PR #7. Reuse its controller, simulated dispatch path and existing regression fixtures; this chapter adds independent reference comparison, not another controller implementation. Complete host-only comparisons before live commissioning; mock-only chapter 6 work may proceed independently. See [reference analysis](../../../docs/research/node-red-reference.md) and the reference-implementation-conformance delta spec.
+
+- [ ] RIC-T01 Verify pinned flow/license retrieval and document isolation procedure (RIC-001, RIC-002).
+- [ ] RIC-T02 Create headless Node-RED harness on Linux; mock physical I/O, persistence and clock; prove loopback isolation (RIC-003).
+- [ ] RIC-T03 Extract golden vectors from reference behavior, separately labeled from captured and existing synthetic fixtures (RIC-005).
+- [ ] RIC-T04 Compare FC03/04/06/16 identity, telemetry, exceptions and framing against Rust; report mismatches (RIC-004).
+- [ ] RIC-T05 Compare dispatch storage, atomicity, enable, flags, lease and truthful status; add intentional-deviation regression tests using the existing chapter 5 state machine (RIC-006, RIC-008).
+- [ ] RIC-T06 Compare existing chapter 5 feed-forward and PI trajectories with deterministic inputs and safe constraints; document differences, do not transplant tuning (RIC-007).
+- [ ] RIC-T07 Verify Multi RS adapter assumptions and integrated MPPT counting in mock GX tests; coordinate with chapter 6.1/6.1a (RIC-009).
+- [ ] RIC-T08 Run shared portable vectors on Linux and later ESP32-C6 as part of 7.3; document results and discrepancies. Target execution is not a prerequisite for Linux commissioning (RIC-010).
+- [ ] RIC-T09 Review source attribution, evidence classifications, authorization and isolation; record reproducible commands/results and validate OpenSpec before archive (RIC-011, RIC-012).
+
 ## 6. Multi RS physical-control adapter and gated commissioning
 
 - [ ] 6.1 Implement candidate actuator against mock GX, including capability checks, readback, verified release contract and bounded writes; test failure at every transition.

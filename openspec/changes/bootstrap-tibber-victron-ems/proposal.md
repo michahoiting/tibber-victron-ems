@@ -29,10 +29,12 @@ Tibber Bridge does not have confirmed official support for the target Victron Mu
 - `control-safety`: Keep the local gateway subordinate to equipment protections, enforce a single controller and fail safely on communication or telemetry faults.
 - `observability-validation`: Provide inspectable evidence, reproducible simulation and gated real-hardware commissioning without overstating third-party compatibility.
 
+- `reference-implementation-conformance`: Use the pinned Node-RED flow as an isolated host-side behavioral oracle, with differential tests, golden vectors, explicit safety deviations and Multi RS adaptation. See chapter 5A in the central tasks.md.
+
 ### Modified Capabilities
 
 None. Greenfield project; no deployed baseline is asserted.
 
 ## Impact
 
-New Rust workspace, local TCP endpoint, GX Modbus client, Linux service and ESP32-C6 firmware. Live control changes energy flows, so physical writes require an explicit site-specific commissioning gate. External references are research inputs, not evidence of certified support. No hardware configuration, repository, or actual implementation is changed by this proposal.
+Rust workspace and host-only reference test harness, local TCP endpoint, GX Modbus client, Linux service and ESP32-C6 firmware. Live control changes energy flows, so physical writes require an explicit site-specific commissioning gate. External references are research inputs, not evidence of certified support. No hardware configuration, repository, or actual implementation is changed by this proposal.
