@@ -160,6 +160,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tibber-victron-ems-adapter-victron"
+version = "0.1.0"
+dependencies = [
+ "tibber-victron-ems-domain",
+ "tibber-victron-ems-protocol-modbus",
+ "tibber-victron-ems-victron-registers",
+]
+
+[[package]]
 name = "tibber-victron-ems-application"
 version = "0.1.0"
 dependencies = [
@@ -174,6 +183,7 @@ version = "0.1.0"
 name = "tibber-victron-ems-linux"
 version = "0.1.0"
 dependencies = [
+ "tibber-victron-ems-adapter-victron",
  "tibber-victron-ems-domain",
  "tibber-victron-ems-protocol-modbus",
  "tibber-victron-ems-protocol-solis",

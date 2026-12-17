@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/application",
+    "crates/adapter-victron",
     "crates/domain",
     "crates/protocol-modbus",
     "crates/protocol-solis",

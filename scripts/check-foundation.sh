@@ -13,6 +13,7 @@ cargo test --workspace --locked --offline
 cargo run --locked --offline -p victron-register-generator -- --check
 cargo check --locked --offline --target riscv32imac-unknown-none-elf \
   -p tibber-victron-ems-domain \
+  -p tibber-victron-ems-adapter-victron \
   -p tibber-victron-ems-application \
   -p tibber-victron-ems-protocol-modbus \
   -p tibber-victron-ems-protocol-solis \

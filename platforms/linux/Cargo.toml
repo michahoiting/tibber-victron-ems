@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+tibber-victron-ems-adapter-victron = { path = "../../crates/adapter-victron" }
 tibber-victron-ems-domain = { path = "../../crates/domain" }
 tibber-victron-ems-protocol-modbus = { path = "../../crates/protocol-modbus" }
 tibber-victron-ems-protocol-solis = { path = "../../crates/protocol-solis" }

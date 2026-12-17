@@ -182,6 +182,8 @@ impl Registers for FakeGx<'_> {
                 817 => sample.load_watts,
                 818 | 819 | 821 | 822 => 0, // Other phases absent in this synthetic GX.
                 820 => signed(sample.grid_watts)?,
+                840 => 520, // Fixed 52 V for the synthetic battery.
+                841 => signed(sample.battery_power.watts() * 10 / 52)?,
                 842 => signed(sample.battery_power.watts())?,
                 843 => u16::from(sample.soc.percent()),
                 844 => {
