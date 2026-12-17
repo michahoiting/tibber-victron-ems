@@ -84,3 +84,20 @@ The register pair is an ownership check under the single-writer assumption. The 
 - `bash scripts/check-foundation.sh` passed, including 68 default workspace tests, focused mock-feature tests and lint, registry and generator checks, and portable RISC-V compilation with the mock feature enabled.
 - `openspec validate bootstrap-tibber-victron-ems --strict` passed.
 - Physical GX write testing, observed power response and native fallback verification were outside this test run.
+
+## Task 6.1a mock refresh and response
+
+The feature-gated mock session drives the task 6.1 actuator with explicit monotonic scheduler ticks. Start requires an armed gate, a live intent from the existing dispatch service, a fresh controller plan for that intent, and fresh response samples for the expected AC topology. The fixture supplies the connected unit count, phase mask and membership revision. A substitution with the same unit count changes the revision.
+
+Each tick reevaluates the dispatch lease and control evidence before any active write. A settled setpoint is refreshed with another FC16 transaction even when the value is unchanged. The refresh can run through the configured scheduling grace window. A tick after that window starts checked release without a catch-up write. An earlier or coincident lease expiry takes priority. Refresh advances its own schedule and leaves the dispatch deadline intact. Changed targets honor the configured minimum update interval. A plan that changes earlier requires release, since the current plan no longer authorizes the previous output.
+
+The mock supplies signed grid and battery power independently of register acknowledgements and readback. Command verification requires fresh post-write measurements inside the configured settling window and separate grid and battery tolerances. An unchanged refresh preserves response verification. Changes made while awaiting confirmation keep the earliest outstanding response deadline. Missing or ambiguous feedback, AC loss, a topology change or a failed response check inhibits further active writes. Release reuses the ownership and readback checks from task 6.1 and reports an unconfirmed outcome if those checks fail.
+
+The fixture uses configurable timing and tolerances and has no platform scheduler, live response mapping or write transport. A confirmed release establishes the mock handoff. Installed-firmware refresh timing, power-response tolerances and independent native fallback require commissioning evidence. PowerGuard timing applies to its limit paths.
+
+### Verification
+
+- `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator --locked --offline` passed. The 33 tests include fourteen new mock refresh tests. They cover repeated identical FC16 packets, expiry with silent clients and clock wraparound, lost AC, topology changes, no-write mode, deadline and response failures, and explicit release.
+- `bash scripts/check-foundation.sh` passed, including 71 default workspace tests, focused mock-feature tests and lint, registry and generator checks, and portable RISC-V compilation.
+- `openspec validate bootstrap-tibber-victron-ems --strict` passed.
+- Real GX connections, hardware writes and native timeout tests were outside this verification.

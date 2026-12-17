@@ -1,5 +1,7 @@
 //! Candidate Multi RS control session for in-process mock GX exchanges.
 
+pub mod refresh;
+
 pub use crate::write::WriteError;
 use crate::{
     ReadError, ReadHolding,

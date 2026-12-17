@@ -98,6 +98,11 @@ The controller SHALL support periodic refresh of an unchanged setpoint when requ
 - **WHEN** the dispatch lease expires before the next refresh deadline
 - **THEN** no active refresh is sent and the independent release path runs
 
+#### Scenario: Missed refresh deadline
+
+- **WHEN** a scheduler tick arrives after the allowed refresh window
+- **THEN** the gateway stops active writes and starts checked release without a catch-up write
+
 ### Requirement: Ambiguous Modbus measurement validity
 
 The gateway SHALL distinguish transport success from source validity. Critical values that may represent unavailable D-Bus data SHALL require an approved validity strategy; absent corroboration SHALL block actuation.
