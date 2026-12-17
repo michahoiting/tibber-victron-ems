@@ -41,11 +41,16 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 
 ## 4. Bridge interoperability research (no physical writes)
 
-- [ ] 4.1 Verify applicable Tibber permissions and terms before any real Bridge/account integration; record scope of authorized testing or keep work in local simulation.
+- [x] 4.1 Verify applicable Tibber permissions and terms before any real Bridge/account integration; record scope of authorized testing or keep work in local simulation.
+  - Reviewed the public Dutch app and VPP terms and the supported Solis setup. Emulator testing scope is unconfirmed. Local simulation is the selected path. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
 - [ ] 4.2 If authorized, connect Bridge only to an isolated simulator; capture identification, FC03/04 reads, FC06/16 writes and timing with Wireshark or equivalent. Record firmware and selected profile.
+  - Pending applicable provider scope and operator approval. No real Bridge, pairing, capture, or physical writes in this pass. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
 - [ ] 4.3 Compare captures to both reference projects; resolve identity, energy, SOC, battery-power and dispatch mappings or explicitly flag unknowns. Produce sanitized replay fixtures.
-- [ ] 4.4 Determine dispatch enable, atomic commit, lease renewal, mode and function flag semantics; record evidence for each, or disable unsupported live features.
+  - Compared both pinned references and documented unresolved fields. Community-observed request spans and synthetic replay are available. An authorized Bridge capture and its sanitized replay remain pending. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
+- [x] 4.4 Determine dispatch enable, atomic commit, lease renewal, mode and function flag semantics; record evidence for each, or disable unsupported live features.
+  - Unverified live dispatch features remain disabled. Synthetic checks verify an inactive signature/status, exact-pair test target storage only, rejected timer/mode/flag writes, and no effect on fake GX battery power. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
 - [ ] 4.5 Test profile compatibility and truthful status using replay; do not treat successful discovery as proof of control or reward eligibility.
+  - Local replay checks both profiles, both test-register settings, and truthful status. A measured Bridge replay still awaits authorized capture. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
 
 ## 5. Portable dispatch and battery controller
 

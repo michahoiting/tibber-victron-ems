@@ -2,6 +2,8 @@
 
 The endpoint is a loopback-only experiment for testing the gateway without a real Bridge or GX. Its wire behavior is based on the pinned sources in [register evidence](register-evidence.md). Observed requests and the simulator's synthetic responses are recorded separately. The [replay fixture](../../crates/protocol-solis/tests/observed-reads.csv) contains all 18 observed read spans with locally authored expected replies.
 
+See [Bridge interoperability research](bridge-interoperability.md) for the provider scope, comparison of the two pinned references, and the synthetic session replay.
+
 ## Input register policy
 
 | Address | Simulation value |
