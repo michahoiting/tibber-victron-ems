@@ -1,6 +1,6 @@
 # Tibber Battery EMS
 
-This repository contains the OpenSpec v0.2 plan and the initial Rust workspace. The gateway is in development. Technical specifications are in English for use by a coding agent. The initial proposed change is `bootstrap-tibber-victron-ems`. The baseline `openspec/specs/` is intentionally empty: no behavior is implemented or archived yet.
+This repository contains the OpenSpec v0.3 plan and the Rust workspace. The gateway is in development. Technical specifications are in English for use by a coding agent. The initial proposed change is `bootstrap-tibber-victron-ems`. The baseline `openspec/specs/` is intentionally empty: the active bootstrap change is not archived yet.
 
 ## Getting started
 
@@ -13,7 +13,7 @@ openspec list
 openspec validate bootstrap-tibber-victron-ems --strict
 ```
 
-Review `proposal.md`, `design.md`, the nine delta specs and the tasks. Use `/opsx:apply bootstrap-tibber-victron-ems` where supported by your installed integration (check the generated agent instructions for exact syntax). Begin with foundation, Linux simulation and read-only telemetry. No actual Bridge/account testing or real battery actuation until the applicable approval and commissioning gates are satisfied. Archive only after the actual implementation has been reviewed against its specs.
+Review `proposal.md`, `design.md`, the ten delta specs and the tasks. Use `/opsx:apply bootstrap-tibber-victron-ems` where supported by your installed integration (check the generated agent instructions for exact syntax). Begin with foundation, Linux simulation and read-only telemetry. No actual Bridge/account testing or real battery actuation until the applicable approval and commissioning gates are satisfied. Archive only after the actual implementation has been reviewed against its specs.
 
 ## Rust workspace
 
@@ -34,7 +34,7 @@ cargo run --locked -p tibber-victron-ems-linux -- diagnose --target-watts 1200
 
 Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback. The platform runs the synthetic plant and opens no GX client connection.
 
-The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. See the [simulation profile notes](docs/research/solis-simulation.md) for wire behavior and fixtures.
+The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. Use `serve --simulate-dispatch` to exercise the separate closed-loop fixture from a synthetic Modbus client. See the [simulation profile notes](docs/research/solis-simulation.md) for exact write payloads and fake GX readback.
 
 ## Read-only GX observation
 
@@ -72,3 +72,9 @@ Logs can include transaction IDs, register addresses, exception codes and messag
 - Multi RS control behavior is grounded in `dbus-acsystem` v0.49, commit `d6db5161eb5734796a49f24df00629dbf66ca30b`. Capability discovery, readback, forced refresh, topology and firmware checks are explicit.
 - See `docs/research/victron-upstream.md` for source manifest, codec behavior, special registers, Modbus versus D-Bus coverage and PowerGuard limitations. `AGENTS.md` provides project-specific agent guidance.
 - The project vendors the pinned Modbus inputs and generates the portable register catalog locally. PowerGuard and additional D-Bus/MQTT control strategies remain research-only until separately specified and verified. No hardware writes or provider integration were performed.
+
+## Changes in v0.3
+
+- Chapter 5 closed-loop simulation is implemented (PR #7); reference conformance is a separate pending work package in chapter 5A.
+- The pinned Node-RED flow is a host-only behavioral oracle for differential testing, not a production dependency. See [reference analysis](docs/research/node-red-reference.md) and the new reference-implementation-conformance spec.
+- Existing provider authorization, physical arming and commissioning gates remain unchanged.

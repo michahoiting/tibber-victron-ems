@@ -29,7 +29,7 @@ Tibber Bridge does not have confirmed official support for the target Victron Mu
 - `control-safety`: Keep the local gateway subordinate to equipment protections, enforce a single controller and fail safely on communication or telemetry faults.
 - `observability-validation`: Provide inspectable evidence, reproducible simulation and gated real-hardware commissioning without overstating third-party compatibility.
 
-- `reference-implementation-conformance`: Use the pinned Node-RED flow as an isolated host-side behavioral oracle, with differential tests, golden vectors, explicit safety deviations and Multi RS adaptation. See the supplemental work package in its spec directory.
+- `reference-implementation-conformance`: Use the pinned Node-RED flow as an isolated host-side behavioral oracle, with differential tests, golden vectors, explicit safety deviations and Multi RS adaptation. See chapter 5A in the central tasks.md.
 
 ### Modified Capabilities
 

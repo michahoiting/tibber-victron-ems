@@ -1,6 +1,7 @@
 //! Portable configuration and startup policy for the gateway.
 #![no_std]
 #![forbid(unsafe_code)]
+pub mod control;
 pub mod dispatch;
 
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -37,6 +38,20 @@ pub struct SiteLimits {
     pub max_grid_export_watts: u32,
     pub min_charge_percent: StateOfCharge,
     pub max_charge_percent: StateOfCharge,
+}
+
+impl SiteLimits {
+    pub(crate) fn is_valid(self) -> bool {
+        self.min_charge_percent.percent() < self.max_charge_percent.percent()
+            && [
+                self.max_charge_watts,
+                self.max_discharge_watts,
+                self.max_grid_import_watts,
+                self.max_grid_export_watts,
+            ]
+            .into_iter()
+            .all(|watts| i32::try_from(watts).is_ok())
+    }
 }
 
 /// Configuration supplied by a platform adapter. Every startup is unarmed.
@@ -93,17 +108,7 @@ impl SiteConfig {
         if self.bridge_listen.is_some() && self.bridge_listen == self.gx_endpoint {
             return Err(ConfigError::ConflictingEndpoints);
         }
-        if self.site_limits.is_some_and(|limits| {
-            limits.min_charge_percent.percent() >= limits.max_charge_percent.percent()
-                || [
-                    limits.max_charge_watts,
-                    limits.max_discharge_watts,
-                    limits.max_grid_import_watts,
-                    limits.max_grid_export_watts,
-                ]
-                .into_iter()
-                .any(|watts| i32::try_from(watts).is_err())
-        }) {
+        if self.site_limits.is_some_and(|limits| !limits.is_valid()) {
             return Err(ConfigError::InvalidSiteLimits);
         }
 
@@ -129,6 +134,7 @@ impl SiteConfig {
         Ok(PhysicalWriteGate {
             mode,
             enabled_by_config: self.physical_control_enabled,
+            fault: None,
         })
     }
 }
@@ -149,11 +155,96 @@ fn valid_endpoint(endpoint: SocketAddr) -> bool {
 pub struct PhysicalWriteGate {
     mode: OperatorMode,
     enabled_by_config: bool,
+    fault: Option<ControlFault>,
+}
+
+/// Site-specific evidence supplied by a local commissioning operator.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ArmEvidence {
+    pub exclusive_owner: bool,
+    pub site_and_device_verified: bool,
+    pub healthy_verified_feedback: bool,
+    pub fallback_verified: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArmError {
+    NotEnabled,
+    FaultLatched,
+    AlreadyArmed,
+    ControlConflict,
+    MissingEvidence,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ControlFault {
+    ControlConflict,
+    FeedbackUnavailable,
+    InternalFailure,
+    ReleaseUnconfirmed,
 }
 
 impl PhysicalWriteGate {
     pub const fn mode(&self) -> OperatorMode {
         self.mode
+    }
+
+    pub fn arm(&mut self, evidence: ArmEvidence) -> Result<(), ArmError> {
+        if !self.enabled_by_config {
+            return Err(ArmError::NotEnabled);
+        }
+        match self.mode {
+            OperatorMode::FaultLatched => return Err(ArmError::FaultLatched),
+            OperatorMode::Armed => return Err(ArmError::AlreadyArmed),
+            OperatorMode::Simulation => return Err(ArmError::NotEnabled),
+            OperatorMode::Observation => {}
+        }
+        if !evidence.exclusive_owner {
+            return Err(ArmError::ControlConflict);
+        }
+        if !(evidence.site_and_device_verified
+            && evidence.healthy_verified_feedback
+            && evidence.fallback_verified)
+        {
+            return Err(ArmError::MissingEvidence);
+        }
+        self.mode = OperatorMode::Armed;
+        Ok(())
+    }
+
+    /// Close the active-write gate immediately. The caller handles device release
+    /// separately and reports an unconfirmed release as a fault.
+    pub fn disarm(&mut self) {
+        if self.mode == OperatorMode::Armed {
+            self.mode = OperatorMode::Observation;
+        }
+    }
+
+    pub fn latch_fault(&mut self, fault: ControlFault) {
+        if self.enabled_by_config {
+            self.fault = Some(fault);
+            self.mode = OperatorMode::FaultLatched;
+        }
+    }
+
+    pub const fn fault(&self) -> Option<ControlFault> {
+        self.fault
+    }
+
+    /// Acknowledge a fault after recovery and confirmed release. A separate
+    /// operator action with fresh commissioning evidence is still required to arm.
+    pub fn acknowledge_fault(&mut self, cause_resolved: bool, release_confirmed: bool) -> bool {
+        if self.mode != OperatorMode::FaultLatched || !cause_resolved || !release_confirmed {
+            return false;
+        }
+        self.mode = OperatorMode::Observation;
+        self.fault = None;
+        true
+    }
+
+    /// Invoke an active setpoint writer only while the local gate is armed.
+    pub fn with_physical_write<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        self.permits_physical_write().then(write)
     }
 
     pub const fn permits_physical_write(&self) -> bool {
@@ -204,11 +295,67 @@ mod tests {
         let previous_session = PhysicalWriteGate {
             mode: OperatorMode::Armed,
             enabled_by_config: true,
+            fault: None,
         };
         assert!(previous_session.permits_physical_write());
         let restarted = configured_site().start().unwrap();
         assert_eq!(restarted.mode(), OperatorMode::Observation);
         assert!(!restarted.permits_physical_write());
+    }
+
+    #[test]
+    fn physical_writer_requires_explicit_exclusive_arm_after_every_fault() {
+        let mut gate = configured_site().start().unwrap();
+        let verified = ArmEvidence {
+            exclusive_owner: true,
+            site_and_device_verified: true,
+            healthy_verified_feedback: true,
+            fallback_verified: true,
+        };
+        let mut writes = 0;
+        let mut write = || writes += 1;
+        assert_eq!(gate.with_physical_write(&mut write), None);
+        assert_eq!(
+            gate.arm(ArmEvidence {
+                exclusive_owner: false,
+                ..verified
+            }),
+            Err(ArmError::ControlConflict)
+        );
+        assert_eq!(
+            gate.arm(ArmEvidence {
+                fallback_verified: false,
+                ..verified
+            }),
+            Err(ArmError::MissingEvidence)
+        );
+        assert_eq!(gate.with_physical_write(&mut write), None);
+        gate.arm(verified).unwrap();
+        assert_eq!(gate.arm(verified), Err(ArmError::AlreadyArmed));
+        assert_eq!(gate.with_physical_write(&mut write), Some(()));
+        gate.latch_fault(ControlFault::ControlConflict);
+        gate.disarm();
+        assert_eq!(gate.fault(), Some(ControlFault::ControlConflict));
+        assert_eq!(gate.with_physical_write(&mut write), None);
+        assert_eq!(gate.arm(verified), Err(ArmError::FaultLatched));
+        assert!(!gate.acknowledge_fault(true, false));
+        assert!(!gate.acknowledge_fault(false, true));
+        assert!(gate.acknowledge_fault(true, true));
+        assert_eq!(gate.with_physical_write(&mut write), None);
+        gate.arm(verified).unwrap();
+        assert_eq!(gate.with_physical_write(&mut write), Some(()));
+        gate.disarm();
+        assert_eq!(gate.with_physical_write(&mut write), None);
+
+        let mut simulation = SiteConfig {
+            startup_mode: StartupMode::Simulation,
+            ..SiteConfig::default()
+        }
+        .start()
+        .unwrap();
+        assert_eq!(simulation.arm(verified), Err(ArmError::NotEnabled));
+        assert_eq!(simulation.with_physical_write(&mut write), None);
+        assert_eq!(writes, 2);
     }
 
     #[test]

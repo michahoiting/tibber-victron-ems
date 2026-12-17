@@ -28,4 +28,4 @@ Official upstream pins, license obligations and known gaps are recorded in `docs
 
 ## Behavioral reference testing
 
-Read `docs/research/node-red-reference.md` and the `reference-implementation-conformance` delta spec and supplemental tasks. Use the pinned Node-RED flow only as an isolated host-side test oracle. Mock physical outputs, clock and persistence; record intentional safety deviations and never promote static reference behavior to observed Bridge evidence. Keep Node-RED out of production runtimes. Coordinate reference tasks with ongoing chapter work.
+Read `docs/research/node-red-reference.md` and the `reference-implementation-conformance` delta spec and chapter 5A in the central tasks.md. Use the pinned Node-RED flow only as an isolated host-side test oracle. Mock physical outputs, clock and persistence; record intentional safety deviations and never promote static reference behavior to observed Bridge evidence. Keep Node-RED out of production runtimes. Reuse the completed chapter 5 controller and simulation; compare them rather than reimplementing them.

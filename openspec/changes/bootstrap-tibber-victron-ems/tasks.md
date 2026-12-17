@@ -58,10 +58,28 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
   - Verified the synthetic adapter with configurable word order, scaling, modes and flags. Incomplete or invalid transactions preserve the last accepted intent and deadline.
 - [x] 5.2 Implement monotonic command lease and independent watchdog; verify expiry with no traffic and read-only traffic, renewals, restart and wraparound.
   - Verified scheduled fake-clock ticks with no traffic and read-only traffic, allowed renewals, restart, exact deadlines, wraparound and clock faults. The portable service emits a release notification and has no actuator. `bash scripts/check-foundation.sh` (57 tests and portable build) and strict OpenSpec validation passed.
-- [ ] 5.3 Implement power-balance feed-forward and bounded PI feedback; verify charge/discharge examples and simulated disturbances, anti-windup and actual-output slew limits.
-- [ ] 5.4 Implement dynamic BMS/inverter/site constraints, SoC limits, export restrictions and PV-only charging; test saturation, wrong signs, invalid limits and changing surplus.
-- [ ] 5.5 Implement operator arm/disarm, exclusive control and fault latch; test zero physical writes while unarmed, no automatic re-arm and conflict handling.
-- [ ] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
+- [x] 5.3 Implement power-balance feed-forward and bounded PI feedback; verify charge/discharge examples and simulated disturbances, anti-windup and actual-output slew limits.
+  - Verified the three signed power-balance examples, bounded PI and anti-windup, first-command and changed-target slew, and tracking after a simulated load/PV change.
+- [x] 5.4 Implement dynamic BMS/inverter/site constraints, SoC limits, export restrictions and PV-only charging; test saturation, wrong signs, invalid limits and changing surplus.
+  - Verified site grid limits, BMS denial and derating, inverter ceilings, SOC stops, stale and wrong-sign feedback, and loss of PV surplus during charging.
+- [x] 5.5 Implement operator arm/disarm, exclusive control and fault latch; test zero physical writes while unarmed, no automatic re-arm and conflict handling.
+  - A mock active writer verified zero calls in unarmed, simulation and faulted states. Conflicting ownership blocks arming, and a writer conflict latches until resolved and acknowledged with confirmed release. A separate explicit arm is required. Native conflict detection and device release are covered by Chapter 6.
+- [x] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
+  - Verified atomic Modbus dispatch and read-only fake GX response, then idle expiry in a loopback TCP smoke test (712 W to 0 W). Deterministic 24-hour runs covered timeout, disconnect and unavailable telemetry with no restart after recovery. Foundation checks (68 tests and portable build) and strict OpenSpec validation passed. Physical GX writes were not run.
+
+## 5A. Node-RED reference conformance (host-only)
+
+Chapter 5 was completed by PR #7. Reuse its controller, simulated dispatch path and existing regression fixtures; this chapter adds independent reference comparison, not another controller implementation. Complete host-only comparisons before live commissioning; mock-only chapter 6 work may proceed independently. See [reference analysis](../../../docs/research/node-red-reference.md) and the reference-implementation-conformance delta spec.
+
+- [ ] RIC-T01 Verify pinned flow/license retrieval and document isolation procedure (RIC-001, RIC-002).
+- [ ] RIC-T02 Create headless Node-RED harness on Linux; mock physical I/O, persistence and clock; prove loopback isolation (RIC-003).
+- [ ] RIC-T03 Extract golden vectors from reference behavior, separately labeled from captured and existing synthetic fixtures (RIC-005).
+- [ ] RIC-T04 Compare FC03/04/06/16 identity, telemetry, exceptions and framing against Rust; report mismatches (RIC-004).
+- [ ] RIC-T05 Compare dispatch storage, atomicity, enable, flags, lease and truthful status; add intentional-deviation regression tests using the existing chapter 5 state machine (RIC-006, RIC-008).
+- [ ] RIC-T06 Compare existing chapter 5 feed-forward and PI trajectories with deterministic inputs and safe constraints; document differences, do not transplant tuning (RIC-007).
+- [ ] RIC-T07 Verify Multi RS adapter assumptions and integrated MPPT counting in mock GX tests; coordinate with chapter 6.1/6.1a (RIC-009).
+- [ ] RIC-T08 Run shared portable vectors on Linux and later ESP32-C6 as part of 7.3; document results and discrepancies. Target execution is not a prerequisite for Linux commissioning (RIC-010).
+- [ ] RIC-T09 Review source attribution, evidence classifications, authorization and isolation; record reproducible commands/results and validate OpenSpec before archive (RIC-011, RIC-012).
 
 ## 6. Multi RS physical-control adapter and gated commissioning
 

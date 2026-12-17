@@ -8,7 +8,7 @@ mod server;
 
 use config::{Config, Invoked};
 use log::{debug, error, info};
-use server::{Endpoint, Simulation, handle_connections};
+use server::{Endpoint, Simulation, handle_connections, run_watchdog};
 use std::io;
 use std::net::Ipv4Addr;
 use std::process::ExitCode;
@@ -117,13 +117,14 @@ async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
     let solis = TcpListener::bind((Ipv4Addr::LOCALHOST, config.solis_port)).await?;
     let gx = TcpListener::bind((Ipv4Addr::LOCALHOST, config.gx_port)).await?;
     info!(
-        "Linux simulation listening solis={} fake_gx={} profile={} clients={} gx_fault={:?} test_registers={}",
+        "Linux simulation listening solis={} fake_gx={} profile={} clients={} gx_fault={:?} test_registers={} simulate_dispatch={}",
         solis.local_addr()?,
         gx.local_addr()?,
         config.profile.model(),
         config.max_clients,
         config.fault,
         config.test_registers,
+        config.simulate_dispatch,
     );
     let shared = Arc::new(Mutex::new(simulation));
     let slots = Arc::new(Semaphore::new(config.max_clients));
@@ -134,7 +135,14 @@ async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
             Arc::clone(&shared),
             Arc::clone(&slots)
         ),
-        handle_connections(gx, Endpoint::Gx, shared, slots),
+        handle_connections(gx, Endpoint::Gx, Arc::clone(&shared), slots),
+        async {
+            if config.simulate_dispatch {
+                run_watchdog(shared).await
+            } else {
+                Ok(())
+            }
+        },
     )?;
     Ok(())
 }

@@ -21,6 +21,18 @@ Positive Victron grid import converts to negative Solis grid power at the profil
 
 ## Holding register policy
 
-The default simulation exposes no writable registers. The explicit test mode enables storage at 44100 for an enable bit and 44106–44107 for an atomic signed target in units of 10 W. A successful write acknowledges storage only. Single-word writes cannot replace a target pair, and invalid or mixed spans do not change the stored value. The simulated plant is driven by the operator's separate test target. The in-process synthetic harness can separately validate a complete dispatch intent and drive its lease and watchdog with a test clock. It uses configurable test profiles. The TCP server still exposes virtual storage only, and the plant does not consume dispatch intents until task 5.6.
+The default simulation exposes no writable registers. `--test-registers` enables isolated storage at 44100 for an enable bit and 44106–44107 for an atomic signed target in units of 10 W. Single-word writes cannot replace a target pair. Use `--target-watts` to drive the synthetic plant directly in this mode.
 
-The fake GX serves a read-only subset of the pinned system registers on Unit ID 100. Its timeout, disconnect and unavailable-telemetry modes let tests exercise transport failure separately from the plant. The plant models its own power and energy, counts PV once, and holds battery power within its charge, discharge and state-of-charge limits.
+## Closed-loop dispatch fixture
+
+Run `cargo run -p tibber-victron-ems-linux -- serve --simulate-dispatch` to start the closed-loop fixture. The command uses only the loopback Solis and fake GX listeners. It starts with dispatch disabled and a neutral battery. The fixture has its own locally defined register contract for a synthetic client. The Solis capability signature remains zero. Holding reads for dispatch fields are unavailable in this mode.
+
+| Unit 1 write | Payload |
+|---|---|
+| 44100, one holding register | `1` enables dispatch; `0` disables and releases it. |
+| 44105, FC16, exactly four registers | `[9, target high word, target low word, flags]` commits a signed 32-bit target at 1 W per unit. Positive charges and negative discharges. `0x11` allows grid charging and `0x22` allows PV-only charging. |
+| 44105, FC16, exactly four registers | `[7, 0, 0, 0]` enters standby and releases the active target. |
+
+For example, `[9, 0, 1200, 0x11]` requests +1200 W. A valid complete active write starts or refreshes a 15-second lease. Reads and rejected writes leave its deadline unchanged. The scheduler checks expiry with a monotonic clock every 100 ms independently of TCP traffic and advances the plant in one-second steps. When the scheduler falls behind, it skips missed steps. A gap over 10 seconds or a GX fault latches a failure for the rest of the simulator session.
+
+The fake GX serves a read-only subset of the pinned system registers on Unit ID 100. Read 842 for battery power, 820 for grid power and 843 for state of charge. The power controller uses feed-forward, bounded PI feedback and a 750 W/s limit on issued synthetic grid setpoints. A safety release can drop the battery target immediately. The plant models conversion loss, counts PV once, and clips battery power to dynamic charge, discharge and state-of-charge limits. PV-only dispatch reserves 50 W of measured surplus and suspends charging when feedback shows grid import during charging. These timings, codes and tuning values are specific to the fixture. Bridge interoperability and native GX control require their own verification.

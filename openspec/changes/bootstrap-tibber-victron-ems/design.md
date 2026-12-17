@@ -10,7 +10,7 @@ Two community projects provide complementary evidence: observed polling without 
 - Linux workstation is the first fully functional operational target; ESP32-C6 is the final target, not a Linux-dependent satellite.
 - Prioritize Multi RS Solar and integrated MPPT. Preserve extension points for future inverter profiles.
 - No cloud API emulation, reward claiming, spoofed physical certifications, BMS bypass, grid-code changes, or public Modbus service.
-- No initial dependency on Node-RED, MQTT, direct VE.Can or D-Bus. Those are research/alternative adapters only.
+- No production dependency on Node-RED, MQTT, direct VE.Can or D-Bus. Node-RED is a host-only test reference; the other interfaces remain research/alternative adapters.
 
 ## Decisions
 
@@ -37,7 +37,7 @@ vendor/victron/dbus_modbustcp/ # pinned input files, SOURCE.md and MIT license
 
 Inbound use cases: `ReadTelemetry`, `ReadRegisters`, `WriteDispatchRegisters`, `UpdateTelemetry`, `TickControl`, `ArmControl`, `DisarmControl`, `ReadDiagnostics`. Outbound ports: `TelemetrySource`, `EssActuator`, `MonotonicClock`, `ConfigurationStore`, `DiagnosticSink`. The Modbus adapter cannot directly call a physical ESS write. A single control task owns dispatch state, actuator and safety gates. Avoid unbounded channels; prefer bounded requests with explicit error/backpressure.
 
-Alternative: reuse the Node-RED flow. Rejected as the primary implementation because embedded portability, explicit safety behavior and reproducible tests are central goals. Node-RED remains a research reference.
+Alternative: reuse the Node-RED flow. Rejected as the primary implementation because embedded portability, explicit safety behavior and reproducible tests are central goals. Node-RED becomes a pinned, host-only behavioral oracle for differential testing; it is not a runtime dependency. See chapter 5A and [reference analysis](../../../docs/research/node-red-reference.md).
 
 ### D2 — Linux first; ESP32-C6 ready
 
@@ -72,13 +72,15 @@ Separate operator mode (`Observation`, `Simulation`, `Armed`, `FaultLatched`) fr
 
 The portable dispatch service exposes separate write, status and watchdog tick operations. The simulator tests drive the watchdog from the simulation clock, including intervals with no client requests. Ticks are wrapping 32-bit monotonic milliseconds. The caller must supply successive samples less than half a counter period apart. Requested leases are capped locally below that interval, the deadline is exclusive, and a clock regression faults the active session. An expiry or fault removes the intent and emits a one-shot release requirement for a future controller.
 
-The in-process synthetic adapter uses a configurable word order, scale, mode codes, flag patterns and renewal policy. Both target words and the other command fields must validate before the service commits an intent. It never joins partial words from separate requests. Those test values establish no Bridge protocol mapping. The existing loopback register bank still only stores virtual writes. Applying a simulated intent to the plant is task 5.6.
+The in-process synthetic adapter uses a configurable word order, scale, mode codes, flag patterns and renewal policy. Both target words and the other command fields must validate before the service commits an intent. It never joins partial words from separate requests. Those test values establish no Bridge protocol mapping. The storage-only loopback register bank and the closed-loop fixture are separate modes. The opt-in closed-loop fixture accepts an atomic synthetic write, checks its lease independently of traffic, and applies the controller’s grid setpoint to the simulated plant.
 
 Control owner is local and exclusive: disable competing battery control from evcc, Victron DESS and other EMS before arming, while permitting read-only monitoring. Baseline mode, approved fallback and relevant native limits are recorded before actuation. Unarmed startup never writes. Treat unexpected settings changes as conflicts when observable; absence of observed conflict is not proof of exclusivity.
 
 ### D6 — Closed-loop control
 
 Use a grid-setpoint controller for the verified Multi RS path. Initial feed-forward equation (loss-free): `grid_target = load - pv + battery_target`. Use measured battery power as feedback; add bounded PI correction with anti-windup, reset on state/target change, rate-limit actual issued setpoints including first transition. Clamp command to site and dynamic BMS/inverter limits, SOC bounds, export permission and grid import/export limits. Never treat 6000 VA as a safe 6000 W battery limit. Obtain installer-approved limits and validate BMS charge/discharge permissions and available dynamic limits. PV-only charging uses conservative surplus and actual grid-flow feedback; if it cannot be enforced, refuse the command. No feedback means no active fallback target.
+
+The controller intersects the permitted operating range with the slew range around the previous issued setpoint or first verified grid measurement. An empty intersection suspends control and releases the actuator. In simulation this clears the battery target immediately. The active physical-write gate is volatile and requires explicit arming with commissioning evidence. An unexpected competing writer can latch a fault. Acknowledgment requires resolution and confirmed release, followed by separate arming.
 
 Candidate timing (engineering defaults to verify, not vendor guarantees): telemetry poll 1 s, controller tick 1 s, normal setpoint write no faster than 5 s, critical telemetry max age 10 s, keepalive candidate 15 s, local dispatch lease cap candidate 300 s. Investigate actual native timeout and firmware write/persistence behavior before enabling keepalive. `ForcedItem` in upstream AC-system deliberately propagates unchanged setpoints; do not suppress required verified refreshes by equality-based deduplication. Use a monotonic refresh deadline, only while authorized, leased and healthy. PowerGuard's documented 20 s refresh / 60 s expiry applies to its limit paths only, not proof of ESS setpoint timeout. A limit expiring can remove a restriction; do not treat that as a safe battery-control fallback. The reference PI constants are not accepted as commissioned values; tune in simulation, then at supervised bounded power. All limits and timing are configurable with safe validation; unset site-specific power limits prohibit arming.
 
@@ -108,3 +110,7 @@ Local CLI/status output: mode, lease, requested/limited/applied/observed power, 
 ## Open Questions
 
 These are verification items that block live control rather than decisions to guess during coding: exact Multi RS tracker generation, firmware/GX version, service Unit IDs, BMS limits and site constraints; authoritative Solis semantics and live write sequence; native timeout/fallback and readback; actual Tibber permission and compatible device enrollment. See commissioning checklist and register evidence. Linux simulation work can proceed while these are unresolved.
+
+## Reference conformance after chapter 5
+
+Reuse the merged portable controller, closed-loop simulation and synthetic fixtures. Run the pinned reference and Rust on distinct loopback ports, with all reference physical I/O, persistence and time mocked. Compare decoded replies, virtual state, intended outputs and deterministic timing; classify matches, deliberate deviations, unresolved cases and not-run cases. Existing safety requirements take precedence over reference behavior. No reference result establishes provider authorization or installed Multi RS compatibility. Host-only comparisons precede live commissioning; ESP32-C6 reuses portable vectors during chapter 7 without Node-RED.
