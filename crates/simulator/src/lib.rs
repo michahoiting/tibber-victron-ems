@@ -1,6 +1,7 @@
 //! Deterministic battery plant and read-only fake Victron GX for local tests.
 #![no_std]
 #![forbid(unsafe_code)]
+pub mod dispatch;
 
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
 use tibber_victron_ems_protocol_modbus::{Exception, RegisterTable, Registers, words::encode_i16};

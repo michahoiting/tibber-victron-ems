@@ -1,6 +1,7 @@
 //! Portable configuration and startup policy for the gateway.
 #![no_std]
 #![forbid(unsafe_code)]
+pub mod dispatch;
 
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tibber_victron_ems_domain::StateOfCharge;
