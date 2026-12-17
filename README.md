@@ -23,6 +23,19 @@ Install the stable Rust toolchain with rustfmt, Clippy and the `riscv32imac-unkn
 
 The [register registry](config/register-registry.json) records the project's reviewed Victron selections, Solis candidates and evidence. To regenerate the Victron definitions from the [vendored snapshot](vendor/victron/dbus_modbustcp/SOURCE.md), run `cargo run --locked --offline -p victron-register-generator` after the dependencies are available. Review generated changes and the corresponding source evidence together.
 
+## Linux simulation
+
+Start a synthetic Solis endpoint on `127.0.0.1:1502` and a read-only fake GX on `127.0.0.1:1503`.
+
+```sh
+cargo run --locked -p tibber-victron-ems-linux -- serve
+cargo run --locked -p tibber-victron-ems-linux -- diagnose --target-watts 1200
+```
+
+Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback. The platform runs the synthetic plant and opens no GX client connection.
+
+The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. See the [simulation profile notes](docs/research/solis-simulation.md) for wire behavior and fixtures.
+
 ## Project decisions
 
 - Linux development workstation first, including temporary operation; ESP32-C6 is the eventual standalone target.

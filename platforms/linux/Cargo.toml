@@ -1,0 +1,14 @@
+[package]
+name = "tibber-victron-ems-linux"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tibber-victron-ems-domain = { path = "../../crates/domain" }
+tibber-victron-ems-protocol-modbus = { path = "../../crates/protocol-modbus" }
+tibber-victron-ems-protocol-solis = { path = "../../crates/protocol-solis" }
+tibber-victron-ems-simulator = { path = "../../crates/simulator" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }

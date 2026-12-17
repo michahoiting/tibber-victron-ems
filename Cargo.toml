@@ -1,3 +1,12 @@
 [workspace]
-members = ["crates/application", "crates/domain", "crates/victron-registers", "tools/victron-register-generator"]
+members = [
+    "crates/application",
+    "crates/domain",
+    "crates/protocol-modbus",
+    "crates/protocol-solis",
+    "crates/simulator",
+    "crates/victron-registers",
+    "platforms/linux",
+    "tools/victron-register-generator",
+]
 resolver = "3"

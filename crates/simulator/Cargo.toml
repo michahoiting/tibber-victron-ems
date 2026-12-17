@@ -1,0 +1,9 @@
+[package]
+name = "tibber-victron-ems-simulator"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tibber-victron-ems-domain = { path = "../domain" }
+tibber-victron-ems-protocol-modbus = { path = "../protocol-modbus" }
