@@ -17,18 +17,11 @@ Review `proposal.md`, `design.md`, the nine delta specs and the tasks. Use `/ops
 
 ## Rust workspace
 
-The first workspace member, `crates/domain`, contains portable battery types. The domain uses `no_std` and has no external dependencies. Application code will depend on the domain. Platform adapters will own networking, runtimes, persistence and clocks. Use explicit units in types and method names, with positive battery power for charging and negative power for discharging.
+The `no_std` domain, application and Victron register crates are shared across platforms. The application owns the typed [site configuration and startup gate](crates/application/src/lib.rs). Persisted configuration can select observation or simulation. Physical control defaults to disabled, and even a valid configuration that enables it starts unarmed. Platform adapters own networking, runtimes, file loading and clocks.
 
-Run the workspace checks from the repository root with a stable Rust toolchain.
+Install the stable Rust toolchain with rustfmt, Clippy and the `riscv32imac-unknown-none-elf` target. From the repository root, `bash scripts/check-foundation.sh` runs the same checks as GitHub Actions, including the portable-core compile. It uses Python 3 for the register evidence validator and fetches the locked Rust dependencies before running Cargo offline.
 
-```sh
-cargo check --workspace
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
-
-With the `riscv32imac-unknown-none-elf` target installed, check domain portability with `cargo check -p tibber-victron-ems-domain --target riscv32imac-unknown-none-elf`.
+The [register registry](config/register-registry.json) records the project's reviewed Victron selections, Solis candidates and evidence. To regenerate the Victron definitions from the [vendored snapshot](vendor/victron/dbus_modbustcp/SOURCE.md), run `cargo run --locked --offline -p victron-register-generator` after the dependencies are available. Review generated changes and the corresponding source evidence together.
 
 ## Project decisions
 
@@ -47,4 +40,4 @@ With the `riscv32imac-unknown-none-elf` target installed, check domain portabili
 - Official Victron register metadata and deterministic host-side Rust generation are foundation deliverables, pinned to `dbus_modbustcp` commit `205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d`.
 - Multi RS control behavior is grounded in `dbus-acsystem` v0.49, commit `d6db5161eb5734796a49f24df00629dbf66ca30b`. Capability discovery, readback, forced refresh, topology and firmware checks are explicit.
 - See `docs/research/victron-upstream.md` for source manifest, codec behavior, special registers, Modbus versus D-Bus coverage and PowerGuard limitations. `AGENTS.md` provides project-specific agent guidance.
-- The source snapshots and generator are planned implementation tasks, not bundled executable code. PowerGuard and additional D-Bus/MQTT control strategies remain research-only until separately specified and verified. No hardware writes or provider integration were performed.
+- The project vendors the pinned Modbus inputs and generates the portable register catalog locally. PowerGuard and additional D-Bus/MQTT control strategies remain research-only until separately specified and verified. No hardware writes or provider integration were performed.

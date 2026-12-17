@@ -4,14 +4,20 @@ Snapshot: 2026-12-16. Classification: **V** = listed in Victron source/manual; *
 
 ## Sources
 
-- [A: ha-fake-solis-probe register map](https://github.com/chillout222/ha-fake-solis-probe/blob/main/docs/register-map.md), file SHA `a6aa70b3f635aadb012c21b557ec9af7200e605e`; observations made without a battery, firmware unknown.
-- [B: Victron/Solis Node-RED flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/victron-solis-modbus.json), V2.1; static review, not run. [README](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/README.md) and [register map](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/register-map.md) differ from actual flow.
+- [A: ha-fake-solis-probe register map](https://github.com/chillout222/ha-fake-solis-probe/blob/e1f47205a76353524cdeb9ee96be3b172eebba5b/docs/register-map.md), MIT, file blob `a6aa70b3f635aadb012c21b557ec9af7200e605e`; observations made without a battery, firmware unknown.
+- [B: Victron/Solis Node-RED flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/victron-solis-modbus.json), V2.1, MIT; static review, not run. [README](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/README.md) and [register map](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/register-map.md) differ from actual flow.
 - [C: Victron Modbus TCP attributes](https://github.com/victronenergy/dbus_modbustcp/blob/205bf75ecfc4e6263a3d36db5b5c1ee19f38f74d/attributes.csv) (pinned official source), [GX Modbus manual](https://www.victronenergy.com/live/ccgx:modbustcp_faq).
 - [D: Multi RS Solar manual, ESS setup](https://www.victronenergy.com/media/pg/Multi_RS_Solar/en/victronconnect-setup%2C-configuration-and-operation.html), [installation](https://www.victronenergy.com/media/pg/Multi_RS_Solar/en/installation.html).
 - [E: Tibber Bridge product page](https://tibber.com/nl/store/product/bridge) — provider terms/support must be verified before use.
 
 - [F: Victron AC-system v0.49](https://github.com/victronenergy/dbus-acsystem/tree/d6db5161eb5734796a49f24df00629dbf66ca30b), including AGENTS.md, README, source and tests; static review.
 - See [Victron upstream research](victron-upstream.md) for codec details, special mappings, firmware and D-Bus-only capabilities.
+
+## Registry review
+
+The [machine-readable registry](../../config/register-registry.json) records 40 experimental Solis candidates and 18 observed read blocks from the evidence below. The profile entries leave firmware and unconfirmed semantics unset. Preserve the differences between the 15- and 16-word identity variants, zero placeholders without a battery, and the unknown Remote Dispatch flags and renewal behavior. Tibber's [Solis setup guide](https://support.tibber.com/hc/nl/articles/51172391418897-Solis-omvormer-verbinden-met-Tibber-extra-stappen) describes CDAB Standard Modbus, while the community references describe high-word-first fields. Actual byte and word ordering for each candidate remains a capture question.
+
+The 51 reviewed Victron entries cover the system, Multi RS, AC-system and BMS rows below. The validator compares every selected entry's service, path, width, scale and access against the pinned official CSV. Non-system Unit IDs require discovery, and the installed GX and inverter firmware remain to be verified. No community implementation code is redistributed.
 
 ## Tibber-facing Solis candidates
 
