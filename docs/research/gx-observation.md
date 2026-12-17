@@ -14,15 +14,15 @@ The adapter checks a direct service and Device Instance match before consulting 
 - **PV:** GX system DC PV is the default authoritative DC total. Multi RS yield power, individual trackers and today's device-local energy are reported separately. An explicit coverage decision is required to substitute the integrated Multi RS value for the system total. Daily rollover or reset is flagged without inventing a cumulative increment.
 - **Quality:** Each successful observation carries the monotonic time of receipt. A missing read preserves no value. A successful zero that the driver cannot distinguish from unavailable D-Bus data is marked ambiguous. Invalid SoC, stale samples, missing values and observed contradictions do not become valid control inputs. A large enough voltage disagreement makes the BMS ceiling unavailable.
 - **BMS:** Battery service voltage, charge/discharge current limits, permission flags and selected alarms are separate samples. Zero or unverifiable current/permission yields a zero ceiling for that direction. Missing or conflicting voltage and uncorroborated alarms leave the ceiling unavailable. The CLI reports evidence and does not authorize control.
-- **Capabilities:** The record keeps the GX firmware code, configured service/observed inventory identity, Multi RS phase count and read evidence separate. A Multi RS firmware string can be supplied from its device display. The adapter reports the known `multi` and `acsystem` differences, and marks D-Bus-only features unmapped. A readable setting grants no write authority.
+- **Capabilities:** The record keeps the GX firmware code, configured service/observed inventory identity, Multi RS phase count and read evidence separate. The adapter reports the known `multi` and `acsystem` differences, and marks D-Bus-only features unmapped. A readable setting grants no write authority.
 
 ## Device report
 
-- **Cerbo GX:** The system service provides the firmware words at 834–835. The report shows the firmware version base and the raw beta code separately. The hardware serial can be supplied with `--gx-serial` from the hardware label, VRM or VictronConnect.
-- **Multi RS:** The observer reads L1 AC input and output power independently from 4506 and 4516. The signed readings use the pinned 10 W resolution. They describe the inverter's own AC ports. Use `--multi-serial` and `--multi-firmware` for identification from the Multi RS product information screen.
-- **Battery:** The observer reads BMS voltage (259), signed current (261), temperature (262) and SoC (266) separately from the selected battery service. The SoC retains the source's 0.1 percentage-point resolution. Independent reads preserve other measurements if a sensor register is unsupported. Use `--battery-serial` and `--battery-firmware` for data reported by the BMS or its VRM device entry.
+- **Cerbo GX:** The system service provides the firmware words at 834–835. The report shows the firmware version base and the raw beta code separately.
+- **Multi RS:** The observer reads L1 AC input and output power independently from 4506 and 4516. The signed readings use the pinned 10 W resolution. They describe the inverter's own AC ports.
+- **Battery:** The observer reads BMS voltage (259), signed current (261), temperature (262) and SoC (266) separately from the selected battery service. The SoC retains the source's 0.1 percentage-point resolution. Independent reads preserve other measurements if a sensor register is unsupported.
 
-Supplied identity fields are operator evidence and appear on stdout with the observations. They are never fetched using a guessed register. Reports can include device identifiers and site measurements.
+The report omits hardware serial numbers and Multi RS and BMS firmware versions because the selected Modbus services lack verified mappings for those fields.
 
 ## Verification status
 

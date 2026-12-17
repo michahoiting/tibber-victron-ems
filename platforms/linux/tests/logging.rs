@@ -57,6 +57,34 @@ fn help_and_failed_invocations_keep_their_output_channels_and_exit_status() {
     assert!(!logs.contains("test-id-private-sentinel"));
 }
 
+#[test]
+fn gx_observer_does_not_accept_manual_serials_or_firmware() {
+    let help = cli(None).args(["observe-gx", "--help"]).output().unwrap();
+    let help = std::str::from_utf8(&help.stdout).unwrap();
+    for flag in [
+        "--gx-serial",
+        "--multi-serial",
+        "--battery-serial",
+        "--multi-firmware",
+        "--battery-firmware",
+    ] {
+        assert!(!help.contains(flag));
+        let output = cli(None)
+            .args([
+                "observe-gx",
+                "--gx-address",
+                "127.0.0.1:502",
+                flag,
+                "unused",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(stderr(&output).contains("unknown option"));
+        assert!(output.stdout.is_empty());
+    }
+}
+
 #[tokio::test]
 async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     let report = observe(Some("trace"), false, false).await;
@@ -64,7 +92,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     let stdout = String::from_utf8(report.stdout.clone()).unwrap();
     let logs = stderr(&report);
     assert!(stdout.contains("soc_wire=73"));
-    assert!(stdout.contains("reported_firmware: Some(\"private-firmware\")"));
+    assert!(stdout.contains("inverter=InverterEvidence { kind: Multi"));
     assert!(!stdout.contains("Starting read-only GX observation"));
     assert!(logs.contains("INFO") && logs.contains("Starting read-only GX observation"));
     assert!(
@@ -72,13 +100,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     );
     assert!(logs.contains("DEBUG") && logs.contains("GX read complete transaction="));
     assert!(logs.contains("TRACE") && logs.contains("GX MBAP header validated"));
-    for private in [
-        "127.0.0.1",
-        "unit=",
-        "soc_wire=73",
-        "private-firmware",
-        "system_battery=",
-    ] {
+    for private in ["127.0.0.1", "unit=", "soc_wire=73", "system_battery="] {
         assert!(!logs.contains(private), "{logs}");
     }
 
@@ -127,17 +149,8 @@ async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
     ] {
         assert!(battery.contains(expected), "{battery}");
     }
-    let identity = line("operator_identity=");
-    let logs = stderr(&report);
-    for value in [
-        "fixture-gx-id",
-        "fixture-multi-id",
-        "fixture-battery-id",
-        "fixture-bms-version",
-    ] {
-        assert!(identity.contains(value));
-        assert!(!logs.contains(value));
-    }
+    assert!(!stdout.contains("operator_identity="));
+    assert!(!stdout.contains("reported_firmware:"));
 }
 
 async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: bool) -> Output {
@@ -202,36 +215,17 @@ async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: 
         }
     });
     let mut command = cli(filter);
+    command.args([
+        "observe-gx",
+        "--gx-address",
+        &address,
+        "--multi-unit",
+        "198",
+    ]);
     if device_data {
-        command.args([
-            "observe-gx",
-            "--battery-unit",
-            "225",
-            "--gx-serial",
-            "fixture-gx-id",
-            "--multi-serial",
-            "fixture-multi-id",
-            "--battery-serial",
-            "fixture-battery-id",
-            "--battery-firmware",
-            "fixture-bms-version",
-        ]);
-    } else {
-        command.arg("observe-gx");
+        command.args(["--battery-unit", "225"]);
     }
-    let output = tokio::task::spawn_blocking(move || {
-        command
-            .args([
-                "--gx-address",
-                &address,
-                "--multi-unit",
-                "198",
-                "--multi-firmware",
-                "private-firmware",
-            ])
-            .output()
-            .unwrap()
-    });
+    let output = tokio::task::spawn_blocking(move || command.output().unwrap());
     let result = timeout(Duration::from_secs(8), output)
         .await
         .unwrap()

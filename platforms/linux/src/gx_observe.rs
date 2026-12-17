@@ -21,11 +21,6 @@ One read-only FC03 observation. HOST must be an IP address.
   --system-unit UNIT         Default 100
   --multi-unit UNIT          Configured integrated Multi RS service
   --acsystem-unit UNIT       Configured aggregate AC-system service
-  --gx-serial SERIAL         Optional Cerbo hardware serial (operator evidence)
-  --multi-serial SERIAL      Optional Multi RS serial (operator evidence)
-  --battery-serial SERIAL    Optional battery/BMS serial (operator evidence)
-  --battery-firmware VERSION Optional battery/BMS firmware (operator evidence)
-  --multi-firmware VERSION   Optional version shown by the device (operator evidence)
   --battery-unit UNIT        Configured, identified BMS service
   --service KIND:INSTANCE    Connected inventory entry from GX Available services
                              KIND is system, multi, acsystem or battery
@@ -39,16 +34,6 @@ pub(crate) struct Config {
     pub acsystem: Option<u8>,
     pub battery: Option<u8>,
     pub inventory: Vec<Service>,
-    pub multi_firmware: Option<String>,
-    identity: DeviceIdentity,
-}
-
-#[derive(Debug, Default)]
-struct DeviceIdentity {
-    gx_serial: Option<String>,
-    multi_serial: Option<String>,
-    battery_serial: Option<String>,
-    battery_firmware: Option<String>,
 }
 
 impl Config {
@@ -59,8 +44,6 @@ impl Config {
         let mut acsystem = None;
         let mut battery = None;
         let mut inventory = Vec::new();
-        let mut multi_firmware = None;
-        let mut identity = DeviceIdentity::default();
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
@@ -81,15 +64,6 @@ impl Config {
                 "--system-unit" => system = Some(unit_number(&value()?)?),
                 "--multi-unit" => multi = Some(unit_number(&value()?)?),
                 "--acsystem-unit" => acsystem = Some(unit_number(&value()?)?),
-                "--gx-serial" => identity.gx_serial = Some(identity_token(value()?, &flag)?),
-                "--multi-serial" => identity.multi_serial = Some(identity_token(value()?, &flag)?),
-                "--battery-serial" => {
-                    identity.battery_serial = Some(identity_token(value()?, &flag)?)
-                }
-                "--battery-firmware" => {
-                    identity.battery_firmware = Some(identity_token(value()?, &flag)?)
-                }
-                "--multi-firmware" => multi_firmware = Some(identity_token(value()?, &flag)?),
                 "--battery-unit" => battery = Some(unit_number(&value()?)?),
                 "--service" => {
                     let value = value()?;
@@ -151,8 +125,6 @@ impl Config {
             acsystem: choose(Kind::AcSystem, acsystem)?,
             battery: choose(Kind::Battery, battery)?,
             inventory,
-            multi_firmware,
-            identity,
         }))
     }
 }
@@ -178,18 +150,6 @@ fn unit_number(value: &str) -> io::Result<u8> {
     value
         .parse()
         .map_err(|_| invalid("Unit ID must be between 0 and 255"))
-}
-
-fn identity_token(value: String, flag: &str) -> io::Result<String> {
-    if value.is_empty()
-        || value.len() > 32
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b".-+_~".contains(&byte))
-    {
-        return Err(invalid(&format!("invalid value for {flag}")));
-    }
-    Ok(value)
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -256,7 +216,6 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
             version.major, version.minor_encoded, version.beta,
         );
     }
-    println!("operator_identity={:?}", config.identity);
     println!("system_battery={:?}", system_battery(&battery));
     println!("multi_ac_l1={:?}", multi_ac_l1(&multi_input, &multi_output));
     println!(
@@ -278,23 +237,16 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         (Kind::Multi, config.multi),
         (Kind::AcSystem, config.acsystem),
     ] {
-        let reported_firmware = if kind == Kind::Multi {
-            config.multi_firmware.as_deref()
-        } else {
-            None
-        };
         let phases = phase_count(kind, &phase);
-        let mut record = InverterEvidence::from_snapshot(
-            kind,
-            unit,
-            &config.inventory,
-            reported_firmware,
-            phases,
-        );
+        let mut record =
+            InverterEvidence::from_snapshot(kind, unit, &config.inventory, None, phases);
         for operation in &mut record.operations {
             operation.status = probe(&mut client, unit, kind, operation.operation).await;
         }
-        println!("inverter={record:?}");
+        println!(
+            "inverter=InverterEvidence {{ kind: {:?}, unit: {:?}, service: {:?}, phases: {:?}, operations: {:?} }}",
+            record.kind, record.unit, record.service, record.phases, record.operations,
+        );
     }
     info!("Read-only GX observation finished");
     Ok(())

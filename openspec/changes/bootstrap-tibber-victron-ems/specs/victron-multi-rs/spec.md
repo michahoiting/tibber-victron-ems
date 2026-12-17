@@ -31,7 +31,7 @@ The adapter SHALL provide timestamped battery power, SOC, voltage, grid power, h
 
 ### Requirement: Read-only device report
 
-The observer SHALL report GX firmware, signed Multi RS L1 AC input and output power, and battery voltage, signed current, SoC and temperature from their selected services. The report SHALL identify operator-supplied device metadata separately from Modbus measurements.
+The observer SHALL report GX firmware, signed Multi RS L1 AC input and output power, and battery voltage, signed current, SoC and temperature from their selected services. The observer SHALL omit device metadata for which the selected Modbus service has no verified mapping.
 
 #### Scenario: Battery temperature unavailable
 
