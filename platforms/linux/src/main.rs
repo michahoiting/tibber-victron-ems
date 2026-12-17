@@ -1,4 +1,4 @@
-//! Chapter 2 Linux simulation entry point.
+//! Linux simulation and read-only GX observation entry point.
 #![forbid(unsafe_code)]
 
 mod config;
@@ -7,6 +7,7 @@ mod gx_observe;
 mod server;
 
 use config::{Config, Invoked};
+use log::{debug, error, info};
 use server::{Endpoint, Simulation, handle_connections};
 use std::io;
 use std::net::Ipv4Addr;
@@ -15,34 +16,73 @@ use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
 
+enum Command {
+    Simulation(Invoked, Config),
+    Observe(gx_observe::Config),
+    Help(&'static str),
+}
+
+impl Command {
+    fn parse() -> io::Result<Self> {
+        let mut args = std::env::args().skip(1).peekable();
+        if args.peek().is_some_and(|argument| argument == "observe-gx") {
+            args.next();
+            return Ok(match gx_observe::Config::parse(args)? {
+                Some(config) => Self::Observe(config),
+                None => Self::Help(gx_observe::HELP),
+            });
+        }
+        let (invoked, config) = Config::parse(args)?;
+        if invoked == Invoked::Help {
+            Ok(Self::Help(config::HELP))
+        } else {
+            Ok(Self::Simulation(invoked, config))
+        }
+    }
+
+    fn verbose(&self) -> bool {
+        matches!(self, Self::Simulation(_, config) if config.verbose)
+    }
+}
+
 fn main() -> ExitCode {
-    if let Err(error) = run() {
-        eprintln!("{error}");
+    let command = Command::parse();
+    let default_filter = if command.as_ref().is_ok_and(Command::verbose) {
+        "debug"
+    } else {
+        "info"
+    };
+    let env = env_logger::Env::default().default_filter_or(default_filter);
+    if let Err(error) = env_logger::Builder::from_env(env).try_init() {
+        eprintln!("log initialization failed: {error}");
+        return ExitCode::FAILURE;
+    }
+    if let Err(error) = command.map_err(Into::into).and_then(run) {
+        error!("{error}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args().skip(1).peekable();
-    if args.peek().is_some_and(|argument| argument == "observe-gx") {
-        args.next();
-        if let Some(config) = gx_observe::Config::parse(args)? {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()?;
-            runtime.block_on(gx_observe::observe(config))?;
+fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
+    let (invoked, config) = match command {
+        Command::Help(help) => {
+            println!("{help}");
+            return Ok(());
         }
-        return Ok(());
-    }
-    let (invoked, config) = Config::parse(args)?;
-    if invoked == Invoked::Help {
-        println!("{}", config::HELP);
-        return Ok(());
-    }
+        Command::Observe(config) => {
+            runtime()?.block_on(gx_observe::observe(config))?;
+            return Ok(());
+        }
+        Command::Simulation(invoked, config) => (invoked, config),
+    };
 
     let simulation = Simulation::new(&config)?;
     if invoked == Invoked::Diagnostics {
+        debug!(
+            "Collecting simulator diagnostics profile={}",
+            config.profile.model()
+        );
         let sample = simulation.telemetry();
         println!(
             "mode=simulation profile={} profile_version={} gx_fault={:?} gx_telemetry_available={} test_registers={} requested_watts={} battery_watts={} grid_watts={} pv_watts={} load_watts={} loss_watts={} soc_percent={} sample_second={}",
@@ -63,32 +103,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
-    tracing_subscriber::fmt()
-        .with_writer(io::stderr)
-        .with_max_level(if config.verbose {
-            tracing::Level::DEBUG
-        } else {
-            tracing::Level::INFO
-        })
-        .init();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    runtime.block_on(serve(config, simulation))?;
+    runtime()?.block_on(serve(config, simulation))?;
     Ok(())
+}
+
+fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
 }
 
 async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
     let solis = TcpListener::bind((Ipv4Addr::LOCALHOST, config.solis_port)).await?;
     let gx = TcpListener::bind((Ipv4Addr::LOCALHOST, config.gx_port)).await?;
-    tracing::info!(
-        solis = %solis.local_addr()?,
-        fake_gx = %gx.local_addr()?,
-        profile = config.profile.model(),
-        clients = config.max_clients,
-        gx_fault = ?config.fault,
-        test_registers = config.test_registers,
-        "Linux simulation listening",
+    info!(
+        "Linux simulation listening solis={} fake_gx={} profile={} clients={} gx_fault={:?} test_registers={}",
+        solis.local_addr()?,
+        gx.local_addr()?,
+        config.profile.model(),
+        config.max_clients,
+        config.fault,
+        config.test_registers,
     );
     let shared = Arc::new(Mutex::new(simulation));
     let slots = Arc::new(Semaphore::new(config.max_clients));

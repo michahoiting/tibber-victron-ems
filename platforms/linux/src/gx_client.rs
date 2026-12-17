@@ -1,3 +1,4 @@
+use log::{debug, trace};
 use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -64,6 +65,7 @@ impl GxClient {
             let request =
                 ReadHolding::new(transaction, unit, address, count).map_err(GxError::Protocol)?;
             if self.stream.is_none() {
+                trace!("Waiting for GX connection backoff");
                 sleep_until(self.next_connect_at).await;
             }
             self.next_transaction = transaction.wrapping_add(1);
@@ -74,6 +76,7 @@ impl GxClient {
             let deadline = Instant::now() + self.request_timeout;
             let result = timeout_at(deadline, async {
                 if connection.is_none() {
+                    trace!("Opening GX connection");
                     connection = Some(
                         TcpStream::connect(self.endpoint)
                             .await
@@ -94,14 +97,31 @@ impl GxClient {
                 Ok(()) | Err(GxError::Protocol(ReadError::Exception(_))) => {
                     self.stream = connection;
                     self.backoff = Self::INITIAL_BACKOFF;
+                    let exception = match &result {
+                        Err(GxError::Protocol(ReadError::Exception(code))) => Some(*code),
+                        _ => None,
+                    };
+                    debug!(
+                        "GX read complete transaction={transaction} address={address} words={N} exception={exception:?}"
+                    );
                     return result.map(|()| output);
                 }
                 Err(error) => {
                     self.next_connect_at = Instant::now() + self.backoff;
                     self.backoff = (self.backoff * 2).min(Self::MAX_BACKOFF);
                     if attempt > 0 || !matches!(error, GxError::Timeout | GxError::Io(_)) {
+                        debug!(
+                            "GX read failed transaction={transaction} address={address}: {error}"
+                        );
                         return Err(error);
                     }
+                    debug!("Retrying GX read on a new connection address={address}: {error}");
+                    trace!(
+                        "GX reconnect delay scheduled delay_ms={}",
+                        self.next_connect_at
+                            .saturating_duration_since(Instant::now())
+                            .as_millis()
+                    );
                 }
             }
         }
@@ -127,6 +147,7 @@ async fn exchange(
     let frame_error = |error| GxError::Protocol(ReadError::Frame(error));
     decoder.push(&mut &buffer[..6]).map_err(frame_error)?;
     let payload_len = usize::from(u16::from_be_bytes([buffer[4], buffer[5]]));
+    trace!("GX MBAP header validated payload_bytes={payload_len}");
     socket
         .read_exact(&mut buffer[..payload_len])
         .await

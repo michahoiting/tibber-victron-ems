@@ -1,4 +1,5 @@
-use crate::gx_client::GxClient;
+use crate::gx_client::{GxClient, GxError};
+use log::{debug, info, warn};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use tibber_victron_ems_adapter_victron::{
     telemetry::{Block, bms, phase_count, pv, system_ac, system_ac_wide, system_battery},
 };
 
-const HELP: &str = "\
+pub(crate) const HELP: &str = "\
 Usage: tibber-victron-ems-linux observe-gx --gx-address HOST:PORT [options]
 
 One read-only FC03 observation. HOST must be an IP address.
@@ -46,24 +47,25 @@ impl Config {
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
-                println!("{HELP}");
                 return Ok(None);
             }
-            let value = args
-                .next()
-                .ok_or_else(|| invalid(&format!("missing value for {flag}")))?;
+            let mut value = || {
+                args.next()
+                    .ok_or_else(|| invalid(&format!("missing value for {flag}")))
+            };
             match flag.as_str() {
                 "--gx-address" => {
                     endpoint = Some(
-                        value
+                        value()?
                             .parse()
                             .map_err(|_| invalid("GX address must be an IP address with port"))?,
                     )
                 }
-                "--system-unit" => system = Some(unit_number(&value)?),
-                "--multi-unit" => multi = Some(unit_number(&value)?),
-                "--acsystem-unit" => acsystem = Some(unit_number(&value)?),
+                "--system-unit" => system = Some(unit_number(&value()?)?),
+                "--multi-unit" => multi = Some(unit_number(&value()?)?),
+                "--acsystem-unit" => acsystem = Some(unit_number(&value()?)?),
                 "--multi-firmware" => {
+                    let value = value()?;
                     if value.is_empty()
                         || value.len() > 32
                         || !value
@@ -74,8 +76,9 @@ impl Config {
                     }
                     multi_firmware = Some(value);
                 }
-                "--battery-unit" => battery = Some(unit_number(&value)?),
+                "--battery-unit" => battery = Some(unit_number(&value()?)?),
                 "--service" => {
+                    let value = value()?;
                     let (kind, instance) = value
                         .split_once(':')
                         .ok_or_else(|| invalid("service must be KIND:INSTANCE"))?;
@@ -101,7 +104,7 @@ impl Config {
                     }
                     inventory.push(service);
                 }
-                _ => return Err(invalid(&format!("unknown option {flag}"))),
+                _ => return Err(invalid("unknown option; use --help")),
             }
         }
         let endpoint = endpoint.ok_or_else(|| invalid("observe-gx requires --gx-address"))?;
@@ -167,6 +170,7 @@ fn invalid(message: &str) -> io::Error {
 }
 
 pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+    info!("Starting read-only GX observation");
     let start = Instant::now();
     let mut client = GxClient::new(config.endpoint, Duration::from_secs(2));
     // Probe a known system field first. Abort before optional probes when no GX responds.
@@ -186,13 +190,16 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         .0;
     let ac = match client.read::<12>(config.system, 902).await {
         Ok(words) => system_ac_wide(&Block::new(902, Some(words), clock())),
-        Err(crate::gx_client::GxError::Protocol(ReadError::Exception(2))) => system_ac(
-            &block::<6>(&mut client, Some(config.system), 817, clock)
-                .await
-                .0,
-        ),
+        Err(GxError::Protocol(ReadError::Exception(2))) => {
+            debug!("GX does not expose wide AC registers; trying the legacy AC block");
+            system_ac(
+                &block::<6>(&mut client, Some(config.system), 817, clock)
+                    .await
+                    .0,
+            )
+        }
         Err(error) => {
-            eprintln!("system AC observation unavailable: {error}");
+            warn!("System AC observation unavailable: {error}");
             system_ac_wide(&Block::new(902, None, clock()))
         }
     };
@@ -239,6 +246,7 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("inverter={record:?}");
     }
+    info!("Read-only GX observation finished");
     Ok(())
 }
 
@@ -251,10 +259,14 @@ async fn block<const N: usize>(
     let words = if let Some(unit) = unit {
         match client.read(unit, start).await {
             Ok(words) => Some(words),
-            Err(error) => {
-                eprintln!(
-                    "optional observation unavailable (unit {unit}, address {start}): {error}"
+            Err(GxError::Protocol(ReadError::Exception(code @ (2 | 10 | 11)))) => {
+                debug!(
+                    "Optional GX observation unsupported address={start} words={N} exception={code}"
                 );
+                None
+            }
+            Err(error) => {
+                warn!("Optional GX observation unavailable address={start} words={N}: {error}");
                 None
             }
         }
@@ -283,13 +295,15 @@ async fn probe(
     };
     match result {
         Ok(()) => Capability::Readable,
-        Err(crate::gx_client::GxError::Protocol(ReadError::Exception(2 | 10 | 11))) => {
+        Err(GxError::Protocol(ReadError::Exception(code @ (2 | 10 | 11)))) => {
+            debug!(
+                "GX capability unavailable service={kind:?} operation={operation:?} exception={code}"
+            );
             Capability::Unavailable
         }
         Err(error) => {
-            eprintln!(
-                "capability probe inconclusive (unit {unit}, address {}): {error}",
-                mapping.address
+            warn!(
+                "GX capability probe inconclusive service={kind:?} operation={operation:?}: {error}"
             );
             Capability::MappedOnly
         }
