@@ -1,4 +1,4 @@
-# Tibber Battery EMS — OpenSpec v0.2
+# Tibber Battery EMS
 
 This repository contains the OpenSpec v0.2 plan and the initial Rust workspace. The gateway is in development. Technical specifications are in English for use by a coding agent. The initial proposed change is `bootstrap-tibber-victron-ems`. The baseline `openspec/specs/` is intentionally empty: no behavior is implemented or archived yet.
 
