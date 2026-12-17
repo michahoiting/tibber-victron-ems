@@ -1,0 +1,240 @@
+use std::io;
+use std::net::SocketAddr;
+use std::time::Duration;
+use tibber_victron_ems_adapter_victron::{ReadError, ReadHolding};
+use tibber_victron_ems_protocol_modbus::{FramingError, MAX_ADU_BYTES, StreamDecoder};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::time::{Instant, sleep_until, timeout_at};
+
+#[derive(Debug)]
+pub enum GxError {
+    Timeout,
+    Io(io::Error),
+    Protocol(ReadError),
+}
+
+impl std::fmt::Display for GxError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Timeout => formatter.write_str("GX read timed out"),
+            Self::Io(error) => write!(formatter, "GX transport: {error}"),
+            Self::Protocol(error) => write!(formatter, "GX response: {error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for GxError {}
+
+pub struct GxClient {
+    endpoint: SocketAddr,
+    stream: Option<TcpStream>,
+    next_transaction: u16,
+    request_timeout: Duration,
+    next_connect_at: Instant,
+    backoff: Duration,
+}
+
+impl GxClient {
+    const INITIAL_BACKOFF: Duration = Duration::from_millis(100);
+    const MAX_BACKOFF: Duration = Duration::from_secs(2);
+
+    pub fn new(endpoint: SocketAddr, request_timeout: Duration) -> Self {
+        Self {
+            endpoint,
+            stream: None,
+            next_transaction: 0,
+            request_timeout,
+            next_connect_at: Instant::now(),
+            backoff: Self::INITIAL_BACKOFF,
+        }
+    }
+
+    /// Sends FC03 only. One transport retry is allowed. Malformed or mismatched
+    /// replies are rejected and never reused as observations.
+    pub async fn read<const N: usize>(
+        &mut self,
+        unit: u8,
+        address: u16,
+    ) -> Result<[u16; N], GxError> {
+        let count = u16::try_from(N).map_err(|_| GxError::Protocol(ReadError::Quantity))?;
+        let mut output = [0; N];
+        for attempt in 0..2 {
+            let transaction = self.next_transaction;
+            let request =
+                ReadHolding::new(transaction, unit, address, count).map_err(GxError::Protocol)?;
+            if self.stream.is_none() {
+                sleep_until(self.next_connect_at).await;
+            }
+            self.next_transaction = transaction.wrapping_add(1);
+
+            // Ownership stays local until a complete response is validated.
+            // Cancelling an exchange therefore closes an incomplete TCP stream.
+            let mut connection = self.stream.take();
+            let deadline = Instant::now() + self.request_timeout;
+            let result = timeout_at(deadline, async {
+                if connection.is_none() {
+                    connection = Some(
+                        TcpStream::connect(self.endpoint)
+                            .await
+                            .map_err(GxError::Io)?,
+                    );
+                }
+                exchange(
+                    connection.as_mut().expect("connected GX socket"),
+                    request,
+                    &mut output,
+                )
+                .await
+            })
+            .await
+            .unwrap_or(Err(GxError::Timeout));
+
+            match result {
+                Ok(()) | Err(GxError::Protocol(ReadError::Exception(_))) => {
+                    self.stream = connection;
+                    self.backoff = Self::INITIAL_BACKOFF;
+                    return result.map(|()| output);
+                }
+                Err(error) => {
+                    self.next_connect_at = Instant::now() + self.backoff;
+                    self.backoff = (self.backoff * 2).min(Self::MAX_BACKOFF);
+                    if attempt > 0 || !matches!(error, GxError::Timeout | GxError::Io(_)) {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        unreachable!("each exchange returns or consumes its bounded retry")
+    }
+}
+
+async fn exchange(
+    socket: &mut TcpStream,
+    request: ReadHolding,
+    words: &mut [u16],
+) -> Result<(), GxError> {
+    socket
+        .write_all(request.request().as_bytes())
+        .await
+        .map_err(GxError::Io)?;
+    let mut buffer = [0; MAX_ADU_BYTES];
+    socket
+        .read_exact(&mut buffer[..6])
+        .await
+        .map_err(GxError::Io)?;
+    let mut decoder = StreamDecoder::default();
+    let frame_error = |error| GxError::Protocol(ReadError::Frame(error));
+    decoder.push(&mut &buffer[..6]).map_err(frame_error)?;
+    let payload_len = usize::from(u16::from_be_bytes([buffer[4], buffer[5]]));
+    socket
+        .read_exact(&mut buffer[..payload_len])
+        .await
+        .map_err(GxError::Io)?;
+    let response = decoder
+        .push(&mut &buffer[..payload_len])
+        .map_err(frame_error)?
+        .ok_or_else(|| frame_error(FramingError::Length))?;
+    request.decode(&response, words).map_err(GxError::Protocol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+    use tibber_victron_ems_protocol_modbus::{Adu, Identity, respond};
+    use tibber_victron_ems_simulator::{FakeGx, Plant, PlantConfig};
+    use tokio::net::TcpListener;
+
+    async fn receive_request(socket: &mut TcpStream) -> Adu {
+        let mut bytes = [0; 12];
+        socket.read_exact(&mut bytes).await.unwrap();
+        let request = StreamDecoder::default()
+            .push(&mut &bytes[..])
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.pdu()[0], 3);
+        request
+    }
+
+    #[tokio::test]
+    async fn fake_gx_normal_read_and_exception_reuse_the_connection() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let mut client = GxClient::new(listener.local_addr().unwrap(), Duration::from_secs(1));
+        let peer = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let plant = Plant::new(PlantConfig::default()).unwrap();
+            for _ in 0..3 {
+                let request = receive_request(&mut socket).await;
+                let reply = respond(&request, &mut FakeGx(&plant));
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        assert_eq!(
+            client.read::<5>(100, 840).await.unwrap(),
+            [520, 0, 0, 50, 0]
+        );
+        assert!(matches!(
+            client.read::<1>(1, 842).await,
+            Err(GxError::Protocol(ReadError::Exception(11)))
+        ));
+        assert_eq!(client.read::<1>(100, 843).await.unwrap(), [50]);
+        peer.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn lost_reply_reconnects_with_new_transaction_and_split_reply() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let mut client = GxClient::new(listener.local_addr().unwrap(), Duration::from_millis(120));
+        let peer = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            let original = receive_request(&mut first).await;
+            // Keep the first socket open without replying until the read times out.
+            let (mut next, _) = listener.accept().await.unwrap();
+            let retry = receive_request(&mut next).await;
+            assert_eq!(
+                retry.identity().transaction,
+                original.identity().transaction + 1
+            );
+            let response = Adu::new(retry.identity(), &[3, 2, 0, 70]).unwrap();
+            let (header, payload) = response.as_bytes().split_at(4);
+            next.write_all(header).await.unwrap();
+            next.write_all(payload).await.unwrap();
+        });
+        assert_eq!(client.read::<1>(100, 843).await.unwrap(), [70]);
+        peer.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn wrong_transaction_is_rejected_without_reusing_its_stream() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let mut client = GxClient::new(listener.local_addr().unwrap(), Duration::from_secs(1));
+        let peer = tokio::spawn(async move {
+            let (mut first, _) = listener.accept().await.unwrap();
+            let original = receive_request(&mut first).await;
+            let bad = Adu::new(
+                Identity {
+                    transaction: 99,
+                    ..original.identity()
+                },
+                &[3, 2, 0, 99],
+            )
+            .unwrap();
+            first.write_all(bad.as_bytes()).await.unwrap();
+            let mut buffer = [0];
+            assert_eq!(first.read(&mut buffer).await.unwrap(), 0);
+            let (mut next, _) = listener.accept().await.unwrap();
+            let request = receive_request(&mut next).await;
+            let response = Adu::new(request.identity(), &[3, 2, 0, 71]).unwrap();
+            next.write_all(response.as_bytes()).await.unwrap();
+        });
+        assert!(matches!(
+            client.read::<1>(100, 843).await,
+            Err(GxError::Protocol(ReadError::Frame(
+                FramingError::Transaction
+            )))
+        ));
+        assert_eq!(client.read::<1>(100, 843).await.unwrap(), [71]);
+        peer.await.unwrap();
+    }
+}

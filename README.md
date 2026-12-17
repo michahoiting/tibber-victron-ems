@@ -36,6 +36,16 @@ Use `--help` for alternative ports, the connection limit, profiles, diagnostics 
 
 The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. See the [simulation profile notes](docs/research/solis-simulation.md) for wire behavior and fixtures.
 
+## Read-only GX observation
+
+Run the observer with an explicitly configured address. The example uses a documentation-only address.
+
+```sh
+cargo run --locked -p tibber-victron-ems-linux -- observe-gx --gx-address 192.0.2.10:502
+```
+
+Use `observe-gx --help` for service selection and discovered inventory inputs. The observer sends FC03 reads only. Review [GX observation](docs/research/gx-observation.md) for what the report measures and what still requires commissioning.
+
 ## Project decisions
 
 - Linux development workstation first, including temporary operation; ESP32-C6 is the eventual standalone target.

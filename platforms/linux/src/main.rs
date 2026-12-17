@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 
 mod config;
+mod gx_client;
+mod gx_observe;
 mod server;
 
 use config::{Config, Invoked};
@@ -22,7 +24,18 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let (invoked, config) = Config::parse(std::env::args().skip(1))?;
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|argument| argument == "observe-gx") {
+        args.next();
+        if let Some(config) = gx_observe::Config::parse(args)? {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(gx_observe::observe(config))?;
+        }
+        return Ok(());
+    }
+    let (invoked, config) = Config::parse(args)?;
     if invoked == Invoked::Help {
         println!("{}", config::HELP);
         return Ok(());

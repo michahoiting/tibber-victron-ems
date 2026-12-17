@@ -4,7 +4,7 @@ use tibber_victron_ems_protocol_solis::Profile;
 use tibber_victron_ems_simulator::GxFault;
 
 pub const HELP: &str = "\
-Usage: tibber-victron-ems-linux [serve|diagnose] [options]
+Usage: tibber-victron-ems-linux [serve|diagnose|observe-gx] [options]
 
 Options
   --solis-port PORT          Loopback Solis port (default 1502)
