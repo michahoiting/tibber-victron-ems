@@ -4,7 +4,8 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 
 ## 1. Foundation and research
 
-- [ ] 1.1 Initialize Cargo workspace, establish dependency boundaries and coding conventions; verify `cargo check --workspace` on Linux.
+- [x] 1.1 Initialize Cargo workspace, establish dependency boundaries and coding conventions; verify `cargo check --workspace` on Linux.
+  - Verified on Linux with `cargo fmt --all -- --check`, `cargo check --workspace --locked --offline`, `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`, and `cargo test --workspace --locked --offline` (5 passed). The portable domain also passed `cargo check -p tibber-victron-ems-domain --target riscv32imac-unknown-none-elf --locked --offline`.
 - [ ] 1.2 Add machine-readable register registry with provenance, validity and profile fields; validate schema and compare against `docs/research/register-evidence.md`.
 - [ ] 1.3 Pin reference source revisions and applicable licenses; record unresolved Solis definitions and firmware assumptions; review every initial register entry.
 - [ ] 1.4 Create site configuration schema, explicit modes and physical-write gate defaulting to disabled; test invalid configs and restart behavior.
