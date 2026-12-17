@@ -54,8 +54,10 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 
 ## 5. Portable dispatch and battery controller
 
-- [ ] 5.1 Implement explicit dispatch state machine and atomic command staging; verify partial writes, unsupported flags, invalid targets and mode transitions.
-- [ ] 5.2 Implement monotonic command lease and independent watchdog; verify expiry with no traffic and read-only traffic, renewals, restart and wraparound.
+- [x] 5.1 Implement explicit dispatch state machine and atomic command staging; verify partial writes, unsupported flags, invalid targets and mode transitions.
+  - Verified the synthetic adapter with configurable word order, scaling, modes and flags. Incomplete or invalid transactions preserve the last accepted intent and deadline.
+- [x] 5.2 Implement monotonic command lease and independent watchdog; verify expiry with no traffic and read-only traffic, renewals, restart and wraparound.
+  - Verified scheduled fake-clock ticks with no traffic and read-only traffic, allowed renewals, restart, exact deadlines, wraparound and clock faults. The portable service emits a release notification and has no actuator. `bash scripts/check-foundation.sh` (57 tests and portable build) and strict OpenSpec validation passed.
 - [ ] 5.3 Implement power-balance feed-forward and bounded PI feedback; verify charge/discharge examples and simulated disturbances, anti-windup and actual-output slew limits.
 - [ ] 5.4 Implement dynamic BMS/inverter/site constraints, SoC limits, export restrictions and PV-only charging; test saturation, wrong signs, invalid limits and changing surplus.
 - [ ] 5.5 Implement operator arm/disarm, exclusive control and fault latch; test zero physical writes while unarmed, no automatic re-arm and conflict handling.

@@ -5,5 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
+tibber-victron-ems-application = { path = "../application" }
 tibber-victron-ems-domain = { path = "../domain" }
 tibber-victron-ems-protocol-modbus = { path = "../protocol-modbus" }
