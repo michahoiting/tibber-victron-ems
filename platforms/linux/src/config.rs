@@ -15,6 +15,7 @@ Options
   --target-watts WATTS       Synthetic battery target (default 0)
   --gx-fault KIND            none, timeout, disconnect or unavailable
   --test-registers           Expose virtual dispatch storage in the Solis bank
+  --simulate-dispatch        Apply lab-only dispatch to the simulated battery
   --verbose                  Default to DEBUG logs (RUST_LOG takes precedence)
   --help                     Show this help
 ";
@@ -36,6 +37,7 @@ pub struct Config {
     pub target_watts: i32,
     pub fault: GxFault,
     pub test_registers: bool,
+    pub simulate_dispatch: bool,
     pub verbose: bool,
 }
 
@@ -50,6 +52,7 @@ impl Default for Config {
             target_watts: 0,
             fault: GxFault::None,
             test_registers: false,
+            simulate_dispatch: false,
             verbose: false,
         }
     }
@@ -103,6 +106,7 @@ impl Config {
                     }
                 }
                 "--test-registers" => config.test_registers = true,
+                "--simulate-dispatch" => config.simulate_dispatch = true,
                 "--verbose" => config.verbose = true,
                 _ => return Err(invalid("unknown option; use --help")),
             }
@@ -112,6 +116,13 @@ impl Config {
         }
         if !(1..=64).contains(&config.max_clients) {
             return Err(invalid("max clients must be between 1 and 64"));
+        }
+        if config.simulate_dispatch
+            && (config.test_registers || config.target_watts != 0 || invoked != Invoked::Serve)
+        {
+            return Err(invalid(
+                "--simulate-dispatch requires serve and a neutral initial target, with --test-registers off",
+            ));
         }
         Ok((invoked, config))
     }
@@ -139,6 +150,21 @@ mod tests {
             (1502, 1503, 8)
         );
         assert!(!defaults.test_registers);
+        assert!(!defaults.simulate_dispatch);
+        assert!(
+            Config::parse(["serve", "--simulate-dispatch"].map(String::from))
+                .unwrap()
+                .1
+                .simulate_dispatch
+        );
+        assert!(
+            Config::parse(["--simulate-dispatch", "--test-registers"].map(String::from)).is_err()
+        );
+        assert!(
+            Config::parse(["--simulate-dispatch", "--target-watts", "600"].map(String::from))
+                .is_err()
+        );
+        assert!(Config::parse(["diagnose", "--simulate-dispatch"].map(String::from)).is_err());
         for args in [
             ["--max-clients", "0"],
             ["--max-clients", "65"],

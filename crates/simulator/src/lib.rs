@@ -1,6 +1,7 @@
 //! Deterministic battery plant and read-only fake Victron GX for local tests.
 #![no_std]
 #![forbid(unsafe_code)]
+pub mod controlled;
 pub mod dispatch;
 
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
@@ -100,6 +101,23 @@ impl Plant {
 
     pub fn set_target(&mut self, target: BatteryPower) {
         self.target_watts = target.watts();
+    }
+
+    pub fn set_grid_target(&mut self, grid_watts: i32) {
+        let base = i64::from(self.config.load_watts) - i64::from(self.config.pv_watts);
+        let ac = i64::from(grid_watts) - base;
+        let efficiency = i64::from(self.config.efficiency_per_mille);
+        let battery = if ac >= 0 {
+            ac * efficiency / 1000
+        } else {
+            ac * 1000 / efficiency
+        };
+        self.target_watts = battery.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    }
+
+    pub fn set_environment(&mut self, load_watts: u16, pv_watts: u16) {
+        self.config.load_watts = load_watts;
+        self.config.pv_watts = pv_watts;
     }
 
     pub fn set_battery_limits(&mut self, charge_watts: u16, discharge_watts: u16) {

@@ -58,10 +58,14 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
   - Verified the synthetic adapter with configurable word order, scaling, modes and flags. Incomplete or invalid transactions preserve the last accepted intent and deadline.
 - [x] 5.2 Implement monotonic command lease and independent watchdog; verify expiry with no traffic and read-only traffic, renewals, restart and wraparound.
   - Verified scheduled fake-clock ticks with no traffic and read-only traffic, allowed renewals, restart, exact deadlines, wraparound and clock faults. The portable service emits a release notification and has no actuator. `bash scripts/check-foundation.sh` (57 tests and portable build) and strict OpenSpec validation passed.
-- [ ] 5.3 Implement power-balance feed-forward and bounded PI feedback; verify charge/discharge examples and simulated disturbances, anti-windup and actual-output slew limits.
-- [ ] 5.4 Implement dynamic BMS/inverter/site constraints, SoC limits, export restrictions and PV-only charging; test saturation, wrong signs, invalid limits and changing surplus.
-- [ ] 5.5 Implement operator arm/disarm, exclusive control and fault latch; test zero physical writes while unarmed, no automatic re-arm and conflict handling.
-- [ ] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
+- [x] 5.3 Implement power-balance feed-forward and bounded PI feedback; verify charge/discharge examples and simulated disturbances, anti-windup and actual-output slew limits.
+  - Verified the three signed power-balance examples, bounded PI and anti-windup, first-command and changed-target slew, and tracking after a simulated load/PV change.
+- [x] 5.4 Implement dynamic BMS/inverter/site constraints, SoC limits, export restrictions and PV-only charging; test saturation, wrong signs, invalid limits and changing surplus.
+  - Verified site grid limits, BMS denial and derating, inverter ceilings, SOC stops, stale and wrong-sign feedback, and loss of PV surplus during charging.
+- [x] 5.5 Implement operator arm/disarm, exclusive control and fault latch; test zero physical writes while unarmed, no automatic re-arm and conflict handling.
+  - A mock active writer verified zero calls in unarmed, simulation and faulted states. Conflicting ownership blocks arming, and a writer conflict latches until resolved and acknowledged with confirmed release. A separate explicit arm is required. Native conflict detection and device release are covered by Chapter 6.
+- [x] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
+  - Verified atomic Modbus dispatch and read-only fake GX response, then idle expiry in a loopback TCP smoke test (712 W to 0 W). Deterministic 24-hour runs covered timeout, disconnect and unavailable telemetry with no restart after recovery. Foundation checks (68 tests and portable build) and strict OpenSpec validation passed. Physical GX writes were not run.
 
 ## 6. Multi RS physical-control adapter and gated commissioning
 
