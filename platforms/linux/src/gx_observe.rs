@@ -9,8 +9,8 @@ use tibber_victron_ems_adapter_victron::{
         Capability, GxFirmware, InverterEvidence, Kind, Operation, Selection, Service, select_unit,
     },
     telemetry::{
-        Block, battery_measurements, bms, multi_ac_l1, phase_count, pv, system_ac, system_ac_wide,
-        system_battery,
+        Block, ac_pv_inverter_watts, battery_measurements, bms, multi_ac_l1, phase_count, pv,
+        system_ac, system_ac_wide, system_battery,
     },
 };
 
@@ -22,8 +22,9 @@ One read-only FC03 observation. HOST must be an IP address.
   --multi-unit UNIT          Configured integrated Multi RS service
   --acsystem-unit UNIT       Configured aggregate AC-system service
   --battery-unit UNIT        Configured, identified BMS service
+  --pv-inverter-unit UNIT    Configured AC PV inverter service
   --service KIND:INSTANCE    Connected inventory entry from GX Available services
-                             KIND is system, multi, acsystem or battery
+                             KIND is system, multi, acsystem, battery or pvinverter
   --help                     Show this help
 ";
 
@@ -33,6 +34,7 @@ pub(crate) struct Config {
     pub multi: Option<u8>,
     pub acsystem: Option<u8>,
     pub battery: Option<u8>,
+    pub pv_inverter: Option<u8>,
     pub inventory: Vec<Service>,
 }
 
@@ -43,6 +45,7 @@ impl Config {
         let mut multi = None;
         let mut acsystem = None;
         let mut battery = None;
+        let mut pv_inverter = None;
         let mut inventory = Vec::new();
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
@@ -65,6 +68,7 @@ impl Config {
                 "--multi-unit" => multi = Some(unit_number(&value()?)?),
                 "--acsystem-unit" => acsystem = Some(unit_number(&value()?)?),
                 "--battery-unit" => battery = Some(unit_number(&value()?)?),
+                "--pv-inverter-unit" => pv_inverter = Some(unit_number(&value()?)?),
                 "--service" => {
                     let value = value()?;
                     let (kind, instance) = value
@@ -75,6 +79,7 @@ impl Config {
                         "multi" => Kind::Multi,
                         "acsystem" => Kind::AcSystem,
                         "battery" => Kind::Battery,
+                        "pvinverter" => Kind::PvInverter,
                         _ => return Err(invalid("unrecognized service kind")),
                     };
                     let device_instance = instance
@@ -124,6 +129,7 @@ impl Config {
             multi: choose(Kind::Multi, multi)?,
             acsystem: choose(Kind::AcSystem, acsystem)?,
             battery: choose(Kind::Battery, battery)?,
+            pv_inverter: choose(Kind::PvInverter, pv_inverter)?,
             inventory,
         }))
     }
@@ -193,6 +199,13 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let dc = block::<1>(&mut client, Some(config.system), 850, clock)
         .await
         .0;
+    let ac_pv = match config.pv_inverter {
+        Some(unit) => {
+            let (power, _) = block::<6>(&mut client, Some(unit), 1058, clock).await;
+            Some((unit, ac_pv_inverter_watts(&power)))
+        }
+        None => None,
+    };
     let multi = block::<1>(&mut client, config.multi, 4540, clock).await.0;
     let trackers = block::<4>(&mut client, config.multi, 4598, clock).await.0;
     let modes = block::<4>(&mut client, config.multi, 4605, clock).await.0;
@@ -231,6 +244,9 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     println!("load_total_watts={:?}", ac.total_load_watts());
     println!("grid_total_watts={:?}", ac.total_grid_import_watts());
     println!("pv={:?}", pv(&dc, &multi, &trackers, &modes, &daily));
+    if let Some((unit, phase_watts)) = ac_pv {
+        println!("ac_pv_inverter_unit={unit} phase_watts={phase_watts:?}");
+    }
     println!("bms={:?}", bms(&voltage, &currents, &permissions, &alarms));
 
     for (kind, unit) in [
@@ -326,6 +342,16 @@ mod tests {
             .unwrap();
         assert_eq!(config.system, 100);
         assert_eq!(config.battery, Some(225));
+        assert_eq!(config.pv_inverter, None);
+        let config = parse(&[
+            "--gx-address",
+            "127.0.0.1:502",
+            "--service",
+            "pvinverter:20",
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(config.pv_inverter, Some(20));
         assert!(
             parse(&[
                 "--gx-address",
