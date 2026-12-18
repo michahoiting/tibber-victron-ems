@@ -1,4 +1,4 @@
-//! Conversion and data quality for reviewed GX system, Multi RS and battery readings.
+//! Conversion and data quality for reviewed GX telemetry.
 
 use crate::service::Kind;
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
@@ -208,6 +208,13 @@ pub fn system_ac_wide(block: &Block<12>) -> AcTelemetry {
         grid_import_watts: [908, 910, 912]
             .map(|address| block.sample::<i32, _>(Kind::System, address, |v| Some(v as i32))),
     }
+}
+
+/// Per-phase AC power from the selected PV inverter service, in L1–L3 order.
+pub fn ac_pv_inverter_watts(block: &Block<6>) -> [Sample<u32>; 3] {
+    [1058, 1060, 1062].map(|address| {
+        block.sample::<u32, _>(Kind::PvInverter, address, |watts| Some(watts as u32))
+    })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -440,6 +447,23 @@ pub fn phase_count(kind: Kind, block: &Block<1>) -> Sample<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ac_pv_phase_power_preserves_wide_words_and_missing_quality() {
+        let block = Block::new(1058, Some([0, 147, 1, 2, 0, 0]), 8);
+        assert_eq!(
+            ac_pv_inverter_watts(&block),
+            [
+                Sample::new(Some(147), 8, Quality::Observed),
+                Sample::new(Some(65_538), 8, Quality::Observed),
+                Sample::new(Some(0), 8, Quality::AmbiguousZero),
+            ]
+        );
+        assert_eq!(
+            ac_pv_inverter_watts(&Block::new(1058, None, 9)),
+            [Sample::missing(9); 3]
+        );
+    }
 
     #[test]
     fn system_signs_and_quality_do_not_turn_failed_reads_into_zero() {

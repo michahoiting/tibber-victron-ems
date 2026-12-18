@@ -93,6 +93,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     let logs = stderr(&report);
     assert!(stdout.contains("soc_wire=73"));
     assert!(stdout.contains("inverter=InverterEvidence { kind: Multi"));
+    assert!(!stdout.contains("ac_pv_inverter_unit="));
     assert!(!stdout.contains("Starting read-only GX observation"));
     assert!(logs.contains("INFO") && logs.contains("Starting read-only GX observation"));
     assert!(
@@ -139,6 +140,12 @@ async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
     assert!(ac.contains("input_watts: Sample { value: Some(-1720)"));
     assert!(ac.contains("output_watts: Sample { value: Some(0)"));
     assert!(ac.contains("quality: AmbiguousZero"));
+    let dc_pv = line("pv=");
+    assert!(dc_pv.contains("system_dc_watts: Sample { value: Some(23)"));
+    let ac_pv = line("ac_pv_inverter_unit=20 phase_watts=");
+    assert!(ac_pv.contains("phase_watts=[Sample { value: Some(147)"));
+    assert_eq!(ac_pv.matches("value: Some(0)").count(), 2);
+
     let battery = line("battery_measurements=");
     for expected in [
         "voltage_v: Sample { value: Some(51.9)",
@@ -177,7 +184,14 @@ async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: 
                 assert_eq!((*count_hi, *count_lo), (0, 1));
                 device_reads.push((unit, address));
             }
+            if address == 1058 || unit == 20 {
+                assert!(device_data);
+                assert_eq!((*count_hi, *count_lo), (0, 6));
+                device_reads.push((unit, address));
+            }
             let pdu: &[u8] = match (unit, address, reject_required_read, device_data) {
+                (20, 1058, false, true) => &[3, 12, 0, 0, 0, 147, 0, 0, 0, 0, 0, 0, 0, 0],
+                (100, 850, false, true) => &[3, 2, 0, 23],
                 (100, 834, false, true) => &[3, 4, 3, 0x86, 0, 0],
                 (198, 4506, false, true) => &[3, 2, 0xff, 0x54],
                 (198, 4516, false, true) => &[3, 2, 0, 0],
@@ -204,6 +218,7 @@ async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: 
             assert_eq!(
                 device_reads,
                 [
+                    (20, 1058),
                     (198, 4506),
                     (198, 4516),
                     (225, 259),
@@ -223,7 +238,7 @@ async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: 
         "198",
     ]);
     if device_data {
-        command.args(["--battery-unit", "225"]);
+        command.args(["--battery-unit", "225", "--pv-inverter-unit", "20"]);
     }
     let output = tokio::task::spawn_blocking(move || command.output().unwrap());
     let result = timeout(Duration::from_secs(8), output)

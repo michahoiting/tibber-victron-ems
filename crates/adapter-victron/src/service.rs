@@ -8,6 +8,7 @@ pub enum Kind {
     Multi,
     AcSystem,
     Battery,
+    PvInverter,
 }
 
 impl Kind {
@@ -17,6 +18,7 @@ impl Kind {
             Self::Multi => "com.victronenergy.multi",
             Self::AcSystem => "com.victronenergy.acsystem",
             Self::Battery => "com.victronenergy.battery",
+            Self::PvInverter => "com.victronenergy.pvinverter",
         }
     }
 }

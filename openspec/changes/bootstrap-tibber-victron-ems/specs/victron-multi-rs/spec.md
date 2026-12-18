@@ -38,6 +38,12 @@ The observer SHALL report GX firmware, signed Multi RS L1 AC input and output po
 - **WHEN** the temperature register cannot be read and the BMS returns the other measurements
 - **THEN** the report marks temperature missing and preserves the readings for voltage, current and SoC
 
+#### Scenario: AC-coupled PV inverter selected
+
+- **WHEN** a configured or discovered AC PV inverter service is selected for observation
+- **THEN** the observer reports its L1–L3 power and observation quality separately from GX system DC PV and Multi RS tracker measurements
+- **AND** an unavailable AC PV read reports missing values without discarding the other observations
+
 ### Requirement: Integrated MPPT telemetry
 
 The adapter SHALL support the integrated Multi RS PV total, available tracker-level power and daily energy readings without double counting system PV.

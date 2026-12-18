@@ -44,7 +44,7 @@ Run the observer with an explicitly configured address. The example uses a docum
 cargo run --locked -p tibber-victron-ems-linux -- observe-gx --gx-address 192.0.2.10:502
 ```
 
-Use `observe-gx --help` for service selection and discovered inventory inputs. The observer sends FC03 reads only. Review [GX observation](docs/research/gx-observation.md) for what the report measures and what still requires commissioning.
+Use `observe-gx --help` for service selection and discovered inventory inputs. Add `--pv-inverter-unit UNIT` to report an AC PV inverter’s phase power separately from DC PV. The observer sends FC03 reads only. Review [GX observation](docs/research/gx-observation.md) for what the report measures and what still requires commissioning.
 
 ## Mock Multi RS control
 
