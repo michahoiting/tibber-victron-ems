@@ -4,6 +4,38 @@ The endpoint is a loopback-only experiment for testing the gateway without a rea
 
 See [Bridge interoperability research](bridge-interoperability.md) for the provider scope, comparison of the two pinned references, and the synthetic session replay.
 
+## Simulator structure
+
+```mermaid
+flowchart TB
+    Client["Solis test client"]
+    Observer["Fake GX test client"]
+
+    subgraph Serve["Linux serve command"]
+        Solis["Solis Modbus TCP listener · port 1502"]
+        FakeGX["Read-only fake GX listener · port 1503"]
+        Registers["Solis register bank · identity and telemetry"]
+        Plant["Simulated plant · battery, PV, load, and grid"]
+        Storage["Test register storage"]
+        Controller["Dispatch lease and power controller"]
+        Watchdog["Independent watchdog"]
+
+        Solis <-->|Requests and replies| Registers
+        Plant -->|Synthetic measurements| Registers
+        Plant -->|Same synthetic measurements| FakeGX
+        Solis -->|test-registers writes| Storage
+        Solis -->|simulate-dispatch writes| Controller
+        Plant -->|Power and state-of-charge feedback| Controller
+        Controller -->|Grid target or release| Plant
+        Watchdog -->|Checks lease expiry| Controller
+    end
+
+    Client <-->|Modbus TCP| Solis
+    Observer <-->|Modbus TCP reads| FakeGX
+```
+
+By default, both listeners bind to loopback and serve measurements from the same simulated plant. The Solis register bank translates those measurements to the selected profile. Choose either `--test-registers` to store test writes or `--simulate-dispatch` to let valid fixture writes drive the plant. In dispatch mode, the watchdog checks the lease even when clients are idle.
+
 ## Input register policy
 
 | Address | Simulation value |
