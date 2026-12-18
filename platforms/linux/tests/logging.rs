@@ -87,7 +87,7 @@ fn gx_observer_does_not_accept_manual_serials_or_firmware() {
 
 #[tokio::test]
 async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
-    let report = observe(Some("trace"), false, false).await;
+    let report = observe(Some("trace"), false, &[]).await;
     assert!(report.status.success(), "{}", stderr(&report));
     let stdout = String::from_utf8(report.stdout.clone()).unwrap();
     let logs = stderr(&report);
@@ -108,7 +108,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     let module_filter = observe(
         Some("warn,tibber_victron_ems_linux::gx_client=trace"),
         false,
-        false,
+        &[],
     )
     .await;
     assert!(module_filter.status.success());
@@ -117,7 +117,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     assert!(logs.contains("WARN"));
     assert!(!logs.contains("Starting read-only GX observation"));
 
-    let failure = observe(Some("warn"), true, false).await;
+    let failure = observe(Some("warn"), true, &[]).await;
     assert_eq!(failure.status.code(), Some(1));
     assert!(failure.stdout.is_empty());
     let logs = stderr(&failure);
@@ -131,7 +131,12 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
 
 #[tokio::test]
 async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
-    let report = observe(Some("trace"), false, true).await;
+    let report = observe(
+        Some("trace"),
+        false,
+        &["--battery-unit", "225", "--pv-inverter-unit", "20"],
+    )
+    .await;
     assert!(report.status.success(), "{}", stderr(&report));
     let stdout = std::str::from_utf8(&report.stdout).unwrap();
     let line = |key: &str| stdout.lines().find(|line| line.starts_with(key)).unwrap();
@@ -160,7 +165,51 @@ async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
     assert!(!stdout.contains("reported_firmware:"));
 }
 
-async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: bool) -> Output {
+#[tokio::test]
+async fn gx_frame_logging_requires_opt_in_and_keeps_wire_values_on_stderr() {
+    let capture = "--log-modbus-frames";
+    let filter = Some("info,modbus_frames=trace");
+    let plain = observe(filter, false, &[]).await;
+    let filtered = observe(Some("info"), false, &[capture]).await;
+    let captured = observe(filter, false, &[capture]).await;
+
+    for report in [&plain, &filtered, &captured] {
+        assert!(report.status.success(), "{}", stderr(report));
+        assert!(!String::from_utf8_lossy(&report.stdout).contains("Modbus ADU"));
+    }
+    for report in [&plain, &filtered] {
+        assert!(!stderr(report).contains("Modbus ADU"));
+    }
+
+    let logs = stderr(&captured);
+    for expected in [
+        (
+            "Tx",
+            "transaction=0 unit=100 function=0x03 adu=[00, 00, 00, 00, 00, 06, 64, 03, 03, 4b, 00, 01]",
+        ),
+        (
+            "Rx",
+            "transaction=0 unit=100 function=0x03 adu=[00, 00, 00, 00, 00, 05, 64, 03, 02, 00, 49]",
+        ),
+        (
+            "Rx",
+            "transaction=1 unit=100 function=0x83 adu=[00, 01, 00, 00, 00, 03, 64, 83, 04]",
+        ),
+    ] {
+        assert!(
+            logs.lines().any(|line| {
+                line.contains("modbus_frames")
+                    && line.contains("unix_us=")
+                    && line.contains(&format!("endpoint=gx-client direction={}", expected.0))
+                    && line.ends_with(expected.1)
+            }),
+            "{logs}"
+        );
+    }
+}
+
+async fn observe(filter: Option<&str>, reject_required_read: bool, options: &[&str]) -> Output {
+    let device_data = options.contains(&"--battery-unit");
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let address = listener.local_addr().unwrap().to_string();
     let peer = tokio::spawn(async move {
@@ -237,9 +286,7 @@ async fn observe(filter: Option<&str>, reject_required_read: bool, device_data: 
         "--multi-unit",
         "198",
     ]);
-    if device_data {
-        command.args(["--battery-unit", "225", "--pv-inverter-unit", "20"]);
-    }
+    command.args(options);
     let output = tokio::task::spawn_blocking(move || command.output().unwrap());
     let result = timeout(Duration::from_secs(8), output)
         .await

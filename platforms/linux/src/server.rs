@@ -1,4 +1,5 @@
 use crate::config::Config;
+use crate::modbus_log::{Direction, FrameLog};
 use log::{debug, trace, warn};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -165,6 +166,7 @@ pub async fn handle_connections(
     simulation: Arc<Mutex<Simulation>>,
     slots: Arc<Semaphore>,
     allowed_peer: Option<Ipv4Addr>,
+    log_modbus_frames: bool,
 ) -> io::Result<()> {
     loop {
         let (socket, peer) = listener.accept().await?;
@@ -183,10 +185,15 @@ pub async fn handle_connections(
             .expect("simulation mutex")
             .plant
             .gx_fault();
+        let label = match endpoint {
+            Endpoint::Solis => "solis",
+            Endpoint::Gx => "fake-gx",
+        };
+        let frames = FrameLog::new(log_modbus_frames, label, &socket);
         tokio::spawn(async move {
             let _permit = permit;
             if let Err(error) =
-                handle_client(socket, endpoint, &simulation, fault, IO_TIMEOUT).await
+                handle_client(socket, endpoint, &simulation, fault, IO_TIMEOUT, &frames).await
             {
                 debug!("Connection closed endpoint={endpoint:?}: {error}");
             }
@@ -200,6 +207,7 @@ async fn handle_client(
     simulation: &Mutex<Simulation>,
     fault: GxFault,
     time_limit: Duration,
+    frames: &FrameLog,
 ) -> io::Result<()> {
     if endpoint == Endpoint::Gx && fault == GxFault::Disconnect {
         debug!("Simulating a GX disconnection");
@@ -229,6 +237,7 @@ async fn handle_client(
             else {
                 break;
             };
+            frames.record(Direction::Rx, &frame);
             if endpoint == Endpoint::Gx && fault == GxFault::Timeout {
                 debug!("Simulating a GX response timeout");
                 sleep(time_limit).await;
@@ -250,6 +259,7 @@ async fn handle_client(
                 request[0],
             );
             timeout(time_limit, socket.write_all(response.as_bytes())).await??;
+            frames.record(Direction::Tx, &response);
             trace!(
                 "TCP response sent endpoint={endpoint:?} bytes={}",
                 response.as_bytes().len()
@@ -522,6 +532,7 @@ mod tests {
             simulation,
             Arc::new(Semaphore::new(2)),
             None,
+            false,
         ));
         let mut first = TcpStream::connect(address).await.unwrap();
         let mut second = TcpStream::connect(address).await.unwrap();
@@ -565,6 +576,7 @@ mod tests {
             simulation,
             Arc::new(Semaphore::new(1)),
             Some(allowed_ip),
+            false,
         ));
 
         let mut rejected = TcpStream::connect(address).await.unwrap();
@@ -619,12 +631,14 @@ mod tests {
                     .await
                     .unwrap();
             }
+            let frames = FrameLog::new(false, "fake-gx", &socket);
             let handler = handle_client(
                 socket,
                 Endpoint::Gx,
                 &simulation,
                 fault,
                 Duration::from_millis(20),
+                &frames,
             );
             let receive = async {
                 if fault == GxFault::UnavailableTelemetry {

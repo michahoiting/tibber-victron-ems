@@ -4,6 +4,7 @@
 mod config;
 mod gx_client;
 mod gx_observe;
+mod modbus_log;
 mod server;
 mod site_limits;
 
@@ -162,9 +163,17 @@ async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
             Endpoint::Solis,
             Arc::clone(&shared),
             Arc::clone(&slots),
-            allowed_peer
+            allowed_peer,
+            config.log_modbus_frames,
         ),
-        handle_connections(gx, Endpoint::Gx, Arc::clone(&shared), slots, None),
+        handle_connections(
+            gx,
+            Endpoint::Gx,
+            Arc::clone(&shared),
+            slots,
+            None,
+            config.log_modbus_frames,
+        ),
         async {
             if config.simulate_dispatch {
                 run_watchdog(shared).await

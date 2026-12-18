@@ -18,6 +18,7 @@ Options
   --gx-fault KIND            none, timeout, disconnect or unavailable
   --test-registers           Expose virtual dispatch storage in the Solis bank
   --simulate-dispatch        Apply lab-only dispatch to the simulated battery
+  --log-modbus-frames        Include full Modbus ADUs at TRACE (serve only)
   --verbose                  Default to DEBUG logs (RUST_LOG takes precedence)
   --help                     Show this help
 ";
@@ -48,6 +49,7 @@ pub struct Config {
     pub test_registers: bool,
     pub simulate_dispatch: bool,
     pub verbose: bool,
+    pub log_modbus_frames: bool,
 }
 
 impl Default for Config {
@@ -64,6 +66,7 @@ impl Default for Config {
             test_registers: false,
             simulate_dispatch: false,
             verbose: false,
+            log_modbus_frames: false,
         }
     }
 }
@@ -122,6 +125,7 @@ impl Config {
                 "--test-registers" => config.test_registers = true,
                 "--simulate-dispatch" => config.simulate_dispatch = true,
                 "--verbose" => config.verbose = true,
+                "--log-modbus-frames" => config.log_modbus_frames = true,
                 _ => return Err(invalid("unknown option; use --help")),
             }
         }
@@ -158,6 +162,9 @@ impl Config {
             return Err(invalid(
                 "--simulate-dispatch requires serve and a neutral initial target, with --test-registers off",
             ));
+        }
+        if config.log_modbus_frames && invoked != Invoked::Serve {
+            return Err(invalid("--log-modbus-frames requires serve"));
         }
         Ok((invoked, config))
     }

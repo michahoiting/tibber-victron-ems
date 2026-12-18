@@ -1,3 +1,4 @@
+use crate::modbus_log::{Direction, FrameLog};
 use log::{debug, trace};
 use std::io;
 use std::net::SocketAddr;
@@ -32,6 +33,7 @@ pub struct GxClient {
     stream: Option<TcpStream>,
     next_transaction: u16,
     request_timeout: Duration,
+    log_modbus_frames: bool,
     next_connect_at: Instant,
     backoff: Duration,
 }
@@ -40,12 +42,13 @@ impl GxClient {
     const INITIAL_BACKOFF: Duration = Duration::from_millis(100);
     const MAX_BACKOFF: Duration = Duration::from_secs(2);
 
-    pub fn new(endpoint: SocketAddr, request_timeout: Duration) -> Self {
+    pub fn new(endpoint: SocketAddr, request_timeout: Duration, log_modbus_frames: bool) -> Self {
         Self {
             endpoint,
             stream: None,
             next_transaction: 0,
             request_timeout,
+            log_modbus_frames,
             next_connect_at: Instant::now(),
             backoff: Self::INITIAL_BACKOFF,
         }
@@ -87,6 +90,7 @@ impl GxClient {
                     connection.as_mut().expect("connected GX socket"),
                     request,
                     &mut output,
+                    self.log_modbus_frames,
                 )
                 .await
             })
@@ -133,11 +137,15 @@ async fn exchange(
     socket: &mut TcpStream,
     request: ReadHolding,
     words: &mut [u16],
+    log_modbus_frames: bool,
 ) -> Result<(), GxError> {
+    let frames = FrameLog::new(log_modbus_frames, "gx-client", socket);
+    let request_frame = request.request();
     socket
-        .write_all(request.request().as_bytes())
+        .write_all(request_frame.as_bytes())
         .await
         .map_err(GxError::Io)?;
+    frames.record(Direction::Tx, &request_frame);
     let mut buffer = [0; MAX_ADU_BYTES];
     socket
         .read_exact(&mut buffer[..6])
@@ -156,6 +164,7 @@ async fn exchange(
         .push(&mut &buffer[..payload_len])
         .map_err(frame_error)?
         .ok_or_else(|| frame_error(FramingError::Length))?;
+    frames.record(Direction::Rx, &response);
     request.decode(&response, words).map_err(GxError::Protocol)
 }
 
@@ -181,7 +190,11 @@ mod tests {
     #[tokio::test]
     async fn fake_gx_normal_read_and_exception_reuse_the_connection() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let mut client = GxClient::new(listener.local_addr().unwrap(), Duration::from_secs(1));
+        let mut client = GxClient::new(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(1),
+            false,
+        );
         let peer = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let plant = Plant::new(PlantConfig::default()).unwrap();
@@ -206,7 +219,11 @@ mod tests {
     #[tokio::test]
     async fn lost_reply_reconnects_with_new_transaction_and_split_reply() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let mut client = GxClient::new(listener.local_addr().unwrap(), Duration::from_millis(120));
+        let mut client = GxClient::new(
+            listener.local_addr().unwrap(),
+            Duration::from_millis(120),
+            false,
+        );
         let peer = tokio::spawn(async move {
             let (mut first, _) = listener.accept().await.unwrap();
             let original = receive_request(&mut first).await;
@@ -229,7 +246,11 @@ mod tests {
     #[tokio::test]
     async fn wrong_transaction_is_rejected_without_reusing_its_stream() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let mut client = GxClient::new(listener.local_addr().unwrap(), Duration::from_secs(1));
+        let mut client = GxClient::new(
+            listener.local_addr().unwrap(),
+            Duration::from_secs(1),
+            false,
+        );
         let peer = tokio::spawn(async move {
             let (mut first, _) = listener.accept().await.unwrap();
             let original = receive_request(&mut first).await;
