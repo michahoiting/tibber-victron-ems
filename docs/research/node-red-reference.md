@@ -38,6 +38,19 @@ The reference exposes FC03/04 and accepts virtual writes, notwithstanding the re
 
 Golden candidate vectors (not captured traffic): +3000 W = 0000 012C; -3000 W = FFFF FED4; zero = 0000 0000. Grid positive import in domain, positive export in candidate Solis field. Battery positive charging in both. Include discriminating nonzero words and both signs. The existing synthetic session is not an observed write trace.
 
+### V2.2 comparison case for register 33067
+
+Keep V2.1 as the Chapter 5A baseline. The additional case uses the [V2.2 flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/3733c33c2470c109a3a7f688f9da5880c90a8be9/victron-solis-modbus.json) at commit `3733c33c2470c109a3a7f688f9da5880c90a8be9`, flow blob `12f3570057aa30a0e4a2e83f06b86919adc525f8`. V2.2 exposes a configured virtual inverter rating as a big-endian unsigned 16-bit value in units of 10 VA. The V2.1 flow returns zero for the same address.
+
+Use the isolated Chapter 5A harness, with a matching client unit and fresh mock telemetry. Start V2.2 with empty flow context for the unset case. For the configured case, feed the cache function a synthetic `RatedPower` input with numeric payload `15000`. This yields `1500` (`05 DC`) on the wire. The fixture rating is independent of the site's battery power and grid current limits.
+
+| Request PDU | V2.1 expected reply | V2.2 expected reply, unset | V2.2 expected reply, 15,000 VA | Current Rust expected reply |
+|---|---|---|---|---|
+| `03 81 2B 00 01` | `03 02 00 00` | `03 02 00 00` | `03 02 05 DC` | `83 02` |
+| `04 81 2B 00 01` | `04 02 00 00` | `04 02 00 00` | `04 02 05 DC` | `84 02` |
+
+These are expected PDUs derived from static inspection. The reference harness comparison is pending. The [observed-read fixture](../../crates/protocol-solis/tests/observed-reads.csv) already covers the FC04 request with the Rust exception response as its local expectation. Record the different Rust reply as an unsupported register and leave its impact on Bridge discovery or dispatch unresolved until independently verified.
+
 ## Controller behavior
 
 Reference feed-forward: grid target = house load - PV + corrected battery target. PI error = desired battery power - actual battery power. Positive battery means charge; positive grid means import. Example load 800 W, PV 2200 W, battery target +1200 W yields -200 W grid target before feedback and losses.
