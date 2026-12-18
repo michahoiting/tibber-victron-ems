@@ -57,12 +57,14 @@ A matching GX-derived daily yield is still needed for a calendar-day comparison.
 | Maximum net grid import | Dynamic ESS planning shows 17 kW import. FC03 and Remote Console show a 25.0 A configured current limit. | 25 A per phase at the VM-3P75CT |
 | Battery export and maximum net grid export | Dynamic ESS planning shows export enabled and 17 kW export. | Battery export allowed. Net export capped at 25 A per phase at the VM-3P75CT. |
 | Minimum and maximum operational SoC | The ESS screen shows a 10% minimum except during grid failure. The separate low-SoC shutdown option in the battery settings is off. The observed 40% Dynamic ESS target is a schedule value. | 10–100% |
-| Applicable grid code and protection settings | — | Installer record pending |
+| Configured grid code and displayed protection settings | The supplied VictronConnect **Net** screenshot shows **Europe**, **LOM (compliant)** on AC In 1, and locked settings. | Recorded from the operator screenshot |
 | Basis for approval | — | Explicit approval from the site operator in the project conversation |
 
 The operator confirmed a three-phase connection at 25 A per phase. At nominal 230 V phase-to-neutral, the three phases correspond to a combined 17.25 kVA, or approximately 17 kW at unity power factor. The gateway retains individual current limits in both directions. The configured battery power and SoC bounds are recorded separately from the GX, BMS and inverter limits.
 
 [config/site-limits.json](../../config/site-limits.json) records the approved settings. Validation is offline. Phase-aware enforcement and physical commissioning remain pending. VRM shows Green mode and 16 kWh planning capacity, and it scopes its import and export settings to Dynamic ESS schedules.
+
+The screenshot records the selected inverter profile. Verification of behavior on grid loss and restoration remains part of supervised commissioning. [Multi RS Solar installation manual](https://www.victronenergy.com/media/pg/Multi_RS_Solar/en/installation.html)
 
 ## GX charge-control settings
 
@@ -119,7 +121,7 @@ The app screenshot and the FC03 checks were taken a few minutes apart. The scree
 | AC PV power observation | Confirmed | SolarEdge and GX reported 143–147 W on L1 during the daylight check. The calculated household load was within 30 W of the GX report across six snapshots. The Linux observer reports the selected AC inverter separately from Multi RS DC PV. |
 | AC PV daily yield | Pending | The SolarEdge app confirms 3.77 kWh on 17 December. A matched GX-derived daily total remains pending. |
 | BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Operator-approved power and SoC limits are recorded. The app showed both switches ON during the observed light discharge. Validity of the Modbus permission and alarm signals remains pending. |
-| Site envelope | Partial | Operator-approved battery power, SoC, battery export and 25 A per-phase net import and export limits at the VM-3P75CT are recorded. Installer confirmation of grid code and protection settings remains pending. |
+| Site envelope | Recorded | Operator-approved battery power, SoC, battery export and 25 A per-phase net import and export limits at the VM-3P75CT are recorded. The VictronConnect screenshot records the configured Europe profile and the displayed loss-of-mains setting on AC In 1. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
 | Exclusive control | Blocked | The follow-up screen shows Dynamic ESS in Automatic mode. Verify exclusive ownership and the status of any other controller for the proposed commissioning window. |
 | Native control | Not run | Candidate registers returned data. Physical control effects and release remain tests for 6.3. |
