@@ -50,6 +50,18 @@ Use `observe-gx --help` for service selection and discovered inventory inputs. T
 
 Task 6.1 implements the candidate actuator behind the adapter's opt-in `mock-actuator` feature. Run its in-process GX tests with `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator`. See the [mock transaction sequence and verification limits](docs/research/victron-upstream.md#task-61-mock-actuator).
 
+## Gateway site limits
+
+Edit [config/site-limits.json](config/site-limits.json) to set the maximum charge and discharge power in watts, the operating SoC range in percent, the net grid import and export caps in milliamps per phase, and whether battery export is allowed. The checked-in values are the operator-approved limits for the installation documented in the [commissioning preflight](docs/research/commissioning-preflight.md#observed-settings-and-approved-site-limits).
+
+```bash
+cargo run --locked -p tibber-victron-ems-linux -- validate-site-limits config/site-limits.json
+```
+
+Validation runs offline and reports the loaded values. A three-phase connection at 25 A per phase and nominal 230 V corresponds to 17.25 kVA, or about 17 kW at unity power factor. The current caps apply to each phase at the meter. The battery export flag concerns battery dispatch, while the net export current cap applies at the meter and includes solar export.
+
+The simulator and mock actuator use aggregate power limits. Physical control with the configured per-phase limits requires phase-aware enforcement and commissioning. The gateway rejects a request to enable physical control with these limits until that support exists.
+
 ## Logging
 
 The Linux commands and register generator use the Rust `log` facade with `env_logger`. Logs go to stderr. Help and diagnostic reports stay on stdout.

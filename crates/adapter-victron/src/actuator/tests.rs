@@ -5,7 +5,7 @@ use crate::{service::OPERATIONS, telemetry::Sample};
 use core::cell::RefCell;
 use std::vec::Vec;
 use tibber_victron_ems_application::{
-    ArmEvidence, InverterProfile, SiteConfig, SiteLimits, StartupMode,
+    ArmEvidence, GridLimits, InverterProfile, SiteConfig, SiteLimits, StartupMode,
 };
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
 use tibber_victron_ems_protocol_modbus::{
@@ -74,8 +74,10 @@ fn gate(armed: bool, max_export_watts: u32) -> PhysicalWriteGate {
         site_limits: Some(SiteLimits {
             max_charge_watts: 1200,
             max_discharge_watts: 1200,
-            max_grid_import_watts: 1200,
-            max_grid_export_watts: max_export_watts,
+            grid: GridLimits::AggregatePower {
+                max_import_watts: 1200,
+                max_export_watts,
+            },
             min_charge_percent: StateOfCharge::from_percent(10).unwrap(),
             max_charge_percent: StateOfCharge::from_percent(90).unwrap(),
         }),

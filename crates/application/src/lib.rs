@@ -30,27 +30,50 @@ pub enum OperatorMode {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GridLimits {
+    /// An aggregate real-power envelope, used by the existing simulator and mock.
+    AggregatePower {
+        max_import_watts: u32,
+        max_export_watts: u32,
+    },
+    /// Independent limits for each phase at the point of connection.
+    CurrentPerPhase {
+        max_import_milliamps: u32,
+        max_export_milliamps: u32,
+        battery_export_allowed: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SiteLimits {
     pub max_charge_watts: u32,
     pub max_discharge_watts: u32,
-    pub max_grid_import_watts: u32,
-    /// Zero prohibits export.
-    pub max_grid_export_watts: u32,
+    pub grid: GridLimits,
     pub min_charge_percent: StateOfCharge,
     pub max_charge_percent: StateOfCharge,
 }
 
 impl SiteLimits {
     pub(crate) fn is_valid(self) -> bool {
-        self.min_charge_percent.percent() < self.max_charge_percent.percent()
-            && [
-                self.max_charge_watts,
-                self.max_discharge_watts,
-                self.max_grid_import_watts,
-                self.max_grid_export_watts,
-            ]
-            .into_iter()
-            .all(|watts| i32::try_from(watts).is_ok())
+        let grid_valid = match self.grid {
+            GridLimits::AggregatePower {
+                max_import_watts,
+                max_export_watts,
+            } => i32::try_from(max_import_watts).is_ok() && i32::try_from(max_export_watts).is_ok(),
+            GridLimits::CurrentPerPhase {
+                max_import_milliamps,
+                max_export_milliamps,
+                battery_export_allowed,
+            } => {
+                i32::try_from(max_import_milliamps).is_ok()
+                    && i32::try_from(max_export_milliamps).is_ok()
+                    && (!battery_export_allowed || max_export_milliamps > 0)
+            }
+        };
+        grid_valid
+            && self.min_charge_percent.percent() < self.max_charge_percent.percent()
+            && i32::try_from(self.max_charge_watts).is_ok()
+            && i32::try_from(self.max_discharge_watts).is_ok()
     }
 }
 
@@ -89,6 +112,7 @@ pub enum ConfigError {
     MissingControlProfile,
     MissingControlEndpoint,
     MissingControlLimits,
+    UnsupportedPerPhaseControl,
 }
 
 impl SiteConfig {
@@ -122,8 +146,9 @@ impl SiteConfig {
             if self.gx_endpoint.is_none() || self.bridge_listen.is_none() {
                 return Err(ConfigError::MissingControlEndpoint);
             }
-            if self.site_limits.is_none() {
-                return Err(ConfigError::MissingControlLimits);
+            let limits = self.site_limits.ok_or(ConfigError::MissingControlLimits)?;
+            if matches!(limits.grid, GridLimits::CurrentPerPhase { .. }) {
+                return Err(ConfigError::UnsupportedPerPhaseControl);
             }
         }
 
@@ -272,8 +297,10 @@ mod tests {
             site_limits: Some(SiteLimits {
                 max_charge_watts: 1000,
                 max_discharge_watts: 1000,
-                max_grid_import_watts: 1000,
-                max_grid_export_watts: 0,
+                grid: GridLimits::AggregatePower {
+                    max_import_watts: 1000,
+                    max_export_watts: 0,
+                },
                 min_charge_percent: StateOfCharge::from_percent(20).unwrap(),
                 max_charge_percent: StateOfCharge::from_percent(90).unwrap(),
             }),
@@ -386,6 +413,32 @@ mod tests {
             ..config
         };
         assert_eq!(conflict.start(), Err(ConfigError::ConflictingEndpoints));
+    }
+
+    #[test]
+    fn per_phase_limits_are_retained_in_observation_and_block_unsupported_control() {
+        let config = configured_site();
+        let limits = SiteLimits {
+            grid: GridLimits::CurrentPerPhase {
+                max_import_milliamps: 25_000,
+                max_export_milliamps: 25_000,
+                battery_export_allowed: true,
+            },
+            ..config.site_limits.unwrap()
+        };
+        let config = SiteConfig {
+            site_limits: Some(limits),
+            ..config
+        };
+        let gate = SiteConfig {
+            physical_control_enabled: false,
+            ..config
+        }
+        .start()
+        .unwrap();
+        assert_eq!(gate.site_limits(), Some(limits));
+        assert!(!gate.permits_physical_write());
+        assert_eq!(config.start(), Err(ConfigError::UnsupportedPerPhaseControl));
     }
 
     #[test]

@@ -38,6 +38,12 @@ The gateway SHALL validate configuration before enabling any physical control an
 - **WHEN** a required endpoint, site limit or profile is invalid
 - **THEN** the gateway reports the error and cannot arm
 
+#### Scenario: Per-phase grid limits
+
+- **WHEN** the operator supplies valid site limits with per-phase grid current caps and a battery export policy
+- **THEN** the gateway preserves the per-phase caps and validates them independently of aggregate power limits
+- **AND** it rejects physical control if it cannot enforce those limits
+
 #### Scenario: Restart
 
 - **WHEN** a previously armed gateway restarts

@@ -1,6 +1,6 @@
 //! Grid-setpoint control with bounded feedback and explicit release decisions.
 
-use crate::{SiteLimits, dispatch::GridCharging};
+use crate::{GridLimits, SiteLimits, dispatch::GridCharging};
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
 
 /// Zero in either direction represents a permission denial.
@@ -58,6 +58,7 @@ pub struct Setpoint {
 
 pub struct Controller {
     site: SiteLimits,
+    grid_bounds_watts: (i64, i64),
     tuning: Tuning,
     target: Option<Target>,
     /// Integral correction in microwatts.
@@ -67,6 +68,13 @@ pub struct Controller {
 
 impl Controller {
     pub fn new(site: SiteLimits, tuning: Tuning) -> Option<Self> {
+        let GridLimits::AggregatePower {
+            max_import_watts,
+            max_export_watts,
+        } = site.grid
+        else {
+            return None;
+        };
         (site.is_valid()
             && tuning.slew_watts_per_second > 0
             && tuning.slew_watts_per_second <= i32::MAX as u32
@@ -75,6 +83,7 @@ impl Controller {
             && (1..=1000).contains(&tuning.min_discharge_efficiency_per_mille))
         .then_some(Self {
             site,
+            grid_bounds_watts: (-i64::from(max_export_watts), i64::from(max_import_watts)),
             tuning,
             target: None,
             integral: 0,
@@ -172,8 +181,8 @@ impl Controller {
             0
         };
         let max_ac = if limited > 0 { charge } else { 0 };
-        let lower_grid = (base + min_ac).max(-i64::from(self.site.max_grid_export_watts));
-        let upper_grid = (base + max_ac).min(i64::from(self.site.max_grid_import_watts));
+        let lower_grid = (base + min_ac).max(self.grid_bounds_watts.0);
+        let upper_grid = (base + max_ac).min(self.grid_bounds_watts.1);
         let previous = i64::from(self.last_issued.unwrap_or(sample.grid_watts));
         let slew = i64::from(self.tuning.slew_watts_per_second) * i64::from(elapsed_ms) / 1000;
         let lower = lower_grid.max(previous - slew);
@@ -222,8 +231,10 @@ mod tests {
         SiteLimits {
             max_charge_watts: 4000,
             max_discharge_watts: 4000,
-            max_grid_import_watts: 6000,
-            max_grid_export_watts: 6000,
+            grid: GridLimits::AggregatePower {
+                max_import_watts: 6000,
+                max_export_watts: 6000,
+            },
             min_charge_percent: soc(10),
             max_charge_percent: soc(90),
         }
@@ -340,8 +351,10 @@ mod tests {
     #[test]
     fn verified_site_inverter_and_bms_limits_and_soc_bound_both_directions() {
         let limits = SiteLimits {
-            max_grid_export_watts: 0,
-            max_grid_import_watts: 1100,
+            grid: GridLimits::AggregatePower {
+                max_import_watts: 1100,
+                max_export_watts: 0,
+            },
             ..site()
         };
         let mut controller = Controller::new(limits, tuning()).unwrap();

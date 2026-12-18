@@ -12,7 +12,9 @@ use crate::{
     telemetry::Quality,
     write::WriteRequest,
 };
-use tibber_victron_ems_application::{ControlFault, PhysicalWriteGate, control::Setpoint};
+use tibber_victron_ems_application::{
+    ControlFault, GridLimits, PhysicalWriteGate, control::Setpoint,
+};
 use tibber_victron_ems_protocol_modbus::{Adu, Identity};
 use tibber_victron_ems_victron_registers::{CodecError, Mapping};
 
@@ -372,15 +374,18 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
             .site_limits()
             .filter(|_| self.gate.permits_physical_write())
             .ok_or(ActuatorError::Authorization)?;
+        let GridLimits::AggregatePower {
+            max_import_watts,
+            max_export_watts,
+        } = limits.grid
+        else {
+            return Err(ActuatorError::Authorization);
+        };
         let watts = target.grid_watts;
         let bound = if watts < 0 {
-            self.contract
-                .max_export_watts
-                .min(limits.max_grid_export_watts)
+            self.contract.max_export_watts.min(max_export_watts)
         } else {
-            self.contract
-                .max_import_watts
-                .min(limits.max_grid_import_watts)
+            self.contract.max_import_watts.min(max_import_watts)
         };
         if watts.unsigned_abs() > bound {
             return Err(ActuatorError::Bounds);
