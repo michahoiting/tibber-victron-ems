@@ -16,3 +16,6 @@ tibber-victron-ems-protocol-modbus = { path = "../../crates/protocol-modbus" }
 tibber-victron-ems-protocol-solis = { path = "../../crates/protocol-solis" }
 tibber-victron-ems-simulator = { path = "../../crates/simulator" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tibber-victron-ems-adapter-victron = { path = "../../crates/adapter-victron", features = ["mock-actuator"] }

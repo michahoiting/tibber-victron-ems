@@ -7,7 +7,7 @@ use tibber_victron_ems_application::dispatch::{
     ReadDispatch, ReleaseRequired, Tick, TickDispatch, WriteDispatch, WriteError,
 };
 use tibber_victron_ems_domain::BatteryPower;
-use tibber_victron_ems_protocol_modbus::words::decode_scaled_i32;
+use tibber_victron_ems_protocol_modbus::{Exception, words::decode_scaled_i32};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WordOrder {
@@ -135,6 +135,44 @@ impl SyntheticDispatch {
         self.service
             .write_dispatch(now, write)
             .map_err(SyntheticError::Dispatch)
+    }
+
+    /// The isolated EH1P dispatch fixture uses its own mode, flags and lease.
+    pub fn write_registers(
+        &mut self,
+        now: Tick,
+        unit: u8,
+        address: u16,
+        words: &[u16],
+        lease_ms: u32,
+    ) -> Result<Option<ReleaseRequired>, Exception> {
+        if unit != 1 {
+            return Err(Exception::GatewayTargetUnavailable);
+        }
+        let write = match (address, words) {
+            (44100, [0]) => SyntheticWrite::Disable,
+            (44100, [1]) => SyntheticWrite::Enable,
+            (44105, [mode, 0, 0, 0]) if *mode == self.profile.standby_mode => {
+                SyntheticWrite::Standby { mode: *mode }
+            }
+            (44105, [mode, high, low, flags]) => SyntheticWrite::Commit {
+                mode: *mode,
+                flags: *flags,
+                target: SyntheticTarget::Complete([*high, *low]),
+                lease_ms,
+            },
+            (44100, [_]) => return Err(Exception::IllegalValue),
+            _ => return Err(Exception::IllegalAddress),
+        };
+        self.write(now, write).map_err(|error| match error {
+            SyntheticError::Dispatch(WriteError::TargetOutOfRange) => Exception::IllegalValue,
+            SyntheticError::Dispatch(_) => Exception::ServerFailure,
+            _ => Exception::IllegalValue,
+        })
+    }
+
+    pub fn dispatch(&self) -> &Dispatch {
+        &self.service
     }
 
     pub fn status(&self, now: Tick) -> DispatchStatus {

@@ -1,0 +1,601 @@
+use super::*;
+use crate::{gx_client::exchange_frame, modbus_log::FrameLog};
+use std::num::NonZeroU32;
+use tibber_victron_ems_adapter_victron::{
+    actuator::{
+        ControlContract, MockContractEvidence, MockGxExchange, NativeMode, SetpointSign,
+        refresh::{
+            AcTopology, ControlPlan, Cycle, CycleResult, MockControl, RefreshPolicy, ReleaseStatus,
+            ResponseFeedback, StopReason,
+        },
+    },
+    service::{Capability, GxFirmware, InverterEvidence, Kind, Operation, Service},
+};
+use tibber_victron_ems_application::{
+    ArmEvidence, GridLimits, InverterProfile, SiteLimits,
+    control::{Controller, Feedback, PowerLimits, Target, Tuning},
+    dispatch::{DispatchLimits, DispatchStatus, Health, ReleaseRequired, Renewal, Tick},
+};
+use tibber_victron_ems_domain::StateOfCharge;
+use tibber_victron_ems_protocol_modbus::{
+    Exception, Identity, RegisterTable, Registers,
+    words::{encode_i32, encode_u32},
+};
+use tibber_victron_ems_simulator::dispatch::{SyntheticDispatch, SyntheticProfile, WordOrder};
+use tokio::net::TcpStream;
+
+fn config(gx: SocketAddr) -> Config {
+    Config {
+        gx,
+        bind: Ipv4Addr::LOCALHOST,
+        port: 0,
+        peer: None,
+        system: 100,
+        pv_inverter: Some(20),
+        log_modbus_frames: false,
+    }
+}
+
+fn adu(unit: u8, transaction: u16, pdu: &[u8]) -> Adu {
+    Adu::new(Identity { unit, transaction }, pdu).unwrap()
+}
+
+fn read(address: u16, count: u8) -> Adu {
+    let [hi, lo] = address.to_be_bytes();
+    adu(1, address, &[4, hi, lo, 0, count])
+}
+
+async fn bridge_exchange(socket: &mut TcpStream, request: Adu) -> Adu {
+    let frames = FrameLog::new(false, "fake-bridge", socket);
+    timeout(
+        Duration::from_secs(2),
+        exchange_frame(socket, &request, &frames),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+}
+
+async fn loopback() -> TcpListener {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap()
+}
+
+struct FixtureGx {
+    mode: u16,
+    target_watts: i32,
+    battery_watts: i16,
+    fail_reads: bool,
+    transactions: Vec<u8>,
+}
+
+impl FixtureGx {
+    fn new() -> Self {
+        Self {
+            mode: 1,
+            target_watts: 0,
+            battery_watts: -100,
+            fail_reads: false,
+            transactions: Vec::new(),
+        }
+    }
+
+    fn set_measured_response(&mut self, battery_watts: i16) {
+        self.battery_watts = battery_watts;
+    }
+}
+
+impl Registers for FixtureGx {
+    fn read_registers(
+        &mut self,
+        unit: u8,
+        table: RegisterTable,
+        address: u16,
+        words: &mut [u16],
+    ) -> Result<(), Exception> {
+        if self.fail_reads {
+            return Err(Exception::GatewayTargetUnavailable);
+        }
+        assert_eq!(table, RegisterTable::Holding);
+        let grid = encode_i32(200 + i32::from(self.battery_watts));
+        let load = encode_u32(350);
+        let direction = match self.battery_watts.cmp(&0) {
+            std::cmp::Ordering::Less => 2,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        };
+        let target = encode_i32(self.target_watts);
+        match (unit, address, words.len()) {
+            (100, 840, 5) => {
+                words.copy_from_slice(&[520, 0, self.battery_watts as u16, 63, direction])
+            }
+            (100, 902, 12) => {
+                words.copy_from_slice(&[load[0], load[1], 0, 0, 0, 0, grid[0], grid[1], 0, 0, 0, 0])
+            }
+            (100, 850, 1) => words[0] = 50,
+            (20, 1058, 6) => words.copy_from_slice(&[0, 100, 0, 0, 0, 0]),
+            (40, 4609, 3) => words.copy_from_slice(&[self.mode, target[0], target[1]]),
+            _ => return Err(Exception::IllegalAddress),
+        }
+        Ok(())
+    }
+
+    fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
+        match (unit, address, words) {
+            (40, 4609, [mode]) => self.mode = *mode,
+            (40, 4610, [hi, lo]) => {
+                self.target_watts =
+                    tibber_victron_ems_protocol_modbus::words::decode_i32([*hi, *lo]);
+            }
+            _ => return Err(Exception::IllegalAddress),
+        }
+        Ok(())
+    }
+}
+
+async fn fake_gx() -> (
+    SocketAddr,
+    Arc<Mutex<FixtureGx>>,
+    tokio::task::JoinHandle<io::Result<()>>,
+) {
+    let listener = loopback().await;
+    let address = listener.local_addr().unwrap();
+    let fixture = Arc::new(Mutex::new(FixtureGx::new()));
+    let shared = Arc::clone(&fixture);
+    let server = tokio::spawn(serve_endpoint(
+        listener,
+        Endpoint::Gx,
+        Arc::new(Semaphore::new(4)),
+        None,
+        false,
+        move || {
+            let shared = Arc::clone(&shared);
+            (GxFault::None, move |request: &Adu| {
+                let mut gx = shared.lock().unwrap();
+                gx.transactions.push(request.pdu()[0]);
+                respond(request, &mut *gx)
+            })
+        },
+    ));
+    (address, fixture, server)
+}
+
+#[test]
+fn gateway_configuration_requires_an_explicit_peer_for_lan_listening() {
+    let parse = |arguments: &[&str]| {
+        Config::parse(
+            ["--gx-address", "192.168.10.11:502"]
+                .into_iter()
+                .chain(arguments.iter().copied())
+                .map(str::to_string),
+        )
+    };
+    let local = parse(&[]).unwrap().unwrap();
+    assert!(local.bind.is_loopback());
+    assert!(local.peer.is_none());
+    assert!(parse(&["--solis-bind", "192.168.10.12"]).is_err());
+    assert!(parse(&["--solis-bind", "0.0.0.0", "--bridge-peer", "192.168.10.13"]).is_err());
+    assert!(
+        parse(&[
+            "--solis-bind",
+            "192.168.10.12",
+            "--bridge-peer",
+            "192.168.10.13"
+        ])
+        .is_ok()
+    );
+    assert!(parse(&["--simulate-dispatch"]).is_err());
+}
+
+#[tokio::test]
+async fn gateway_serves_gx_telemetry_and_rejects_writes_at_startup() {
+    let (gx, fixture, gx_server) = fake_gx().await;
+    let listener = loopback().await;
+    let solis = listener.local_addr().unwrap();
+    let server = tokio::spawn(run_bound(config(gx), listener));
+    let mut bridge = TcpStream::connect(solis).await.unwrap();
+    let enable = adu(1, 10, &[6, 0xac, 0x44, 0, 1]);
+    let target = adu(
+        1,
+        11,
+        &[16, 0xac, 0x49, 0, 4, 8, 0, 9, 0, 0, 2, 188, 0, 0x11],
+    );
+    assert_eq!(
+        bridge_exchange(&mut bridge, read(35000, 1)).await.pdu(),
+        [4, 2, 7, 238]
+    );
+    assert_eq!(bridge_exchange(&mut bridge, enable).await.pdu(), [0x86, 2]);
+    assert_eq!(bridge_exchange(&mut bridge, target).await.pdu(), [0x90, 2]);
+    assert_eq!(
+        bridge_exchange(&mut bridge, read(34502, 3)).await.pdu(),
+        [4, 6, 0, 0, 0, 0, 0, 0]
+    );
+    wait_for_soc(&mut bridge, &[4, 2, 0, 63]).await;
+    assert_eq!(
+        bridge_exchange(&mut bridge, read(33149, 2)).await.pdu(),
+        [4, 4, 255, 255, 255, 156]
+    );
+    assert_eq!(
+        bridge_exchange(&mut bridge, read(33263, 2)).await.pdu(),
+        [4, 4, 255, 255, 255, 156]
+    );
+    assert_eq!(
+        bridge_exchange(&mut bridge, read(33057, 2)).await.pdu(),
+        [4, 4, 0, 0, 0, 150]
+    );
+    fixture.lock().unwrap().fail_reads = true;
+    wait_for_soc(&mut bridge, &[0x84, 0x0b]).await;
+    {
+        let gx = fixture.lock().unwrap();
+        assert!(!gx.transactions.is_empty());
+        assert!(gx.transactions.iter().all(|function| *function == 3));
+        assert_eq!(gx.mode, 1);
+    }
+    server.abort();
+    gx_server.abort();
+}
+
+async fn wait_for_soc(bridge: &mut TcpStream, expected: &[u8]) {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if bridge_exchange(bridge, read(33139, 1)).await.pdu() == expected {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn stale_and_uninitialized_data_are_unavailable() {
+    let mut gateway = GatewayRegisters::new();
+    assert_eq!(gateway.respond(&read(33139, 1), 0).pdu(), [0x84, 0x0b]);
+    gateway.latest = Some(Telemetry {
+        observed_second: 2,
+        soc: StateOfCharge::from_percent(63),
+        battery_power: None,
+        grid_watts: None,
+        pv_watts: None,
+        load_watts: None,
+    });
+    assert_eq!(gateway.respond(&read(33139, 1), 12).pdu(), [4, 2, 0, 63]);
+    assert_eq!(gateway.respond(&read(33139, 1), 13).pdu(), [0x84, 0x0b]);
+    assert_eq!(gateway.respond(&read(35000, 1), 13).pdu(), [4, 2, 7, 238]);
+}
+
+struct LabRegisters {
+    gateway: GatewayRegisters,
+    dispatch: SyntheticDispatch,
+    now_ms: u64,
+}
+
+impl Registers for LabRegisters {
+    fn read_registers(
+        &mut self,
+        unit: u8,
+        table: RegisterTable,
+        address: u16,
+        words: &mut [u16],
+    ) -> Result<(), Exception> {
+        self.gateway.refresh(self.now_ms / 1000);
+        self.gateway
+            .solis
+            .read_registers(unit, table, address, words)
+    }
+
+    fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
+        self.dispatch
+            .write_registers(tick(self.now_ms), unit, address, words, 6000)
+            .map(|_| ())
+    }
+}
+
+fn tick(ms: u64) -> Tick {
+    Tick::from_wrapping_millis(ms as u32)
+}
+
+/// The write exchange links only the loopback GX fixture to the existing mock actuator.
+struct LabExchange<'a> {
+    runtime: &'a tokio::runtime::Runtime,
+    socket: TcpStream,
+}
+
+impl MockGxExchange for LabExchange<'_> {
+    type Error = GxError;
+
+    fn exchange(&mut self, request: &Adu) -> Result<Adu, Self::Error> {
+        let frames = FrameLog::new(false, "lab-gx", &self.socket);
+        self.runtime.block_on(async {
+            timeout(
+                Duration::from_secs(2),
+                exchange_frame(&mut self.socket, request, &frames),
+            )
+            .await
+            .map_err(|_| GxError::Timeout)?
+        })
+    }
+}
+
+const TOPOLOGY: AcTopology = AcTopology {
+    connected_units: 1,
+    connected_phases: 1,
+    membership_revision: 1,
+};
+
+fn mock_contract() -> ControlContract<'static> {
+    let multi = Service {
+        kind: Kind::Multi,
+        device_instance: 40,
+    };
+    let mut device = InverterEvidence::from_snapshot(
+        Kind::Multi,
+        Some(40),
+        &[multi],
+        Some("lab"),
+        measured(1, 0),
+    );
+    for operation in &mut device.operations {
+        if matches!(operation.operation, Operation::Mode | Operation::AcSetpoint) {
+            operation.status = Capability::Readable;
+        }
+    }
+    ControlContract::for_mock(
+        &device,
+        &[multi],
+        MockContractEvidence {
+            gx_firmware: GxFirmware {
+                major: 3,
+                minor_encoded: 0x60,
+                beta: 0,
+            },
+            ac_connected_units: 1,
+            max_import_watts: 1500,
+            max_export_watts: 800,
+            setpoint_sign: SetpointSign::PositiveImport,
+            native_mode: NativeMode::Optimized,
+        },
+    )
+    .unwrap()
+}
+
+fn measured<T>(value: T, ms: u64) -> Sample<T> {
+    Sample {
+        value: Some(value),
+        sampled_ms: ms,
+        quality: Quality::Observed,
+    }
+}
+
+fn cycle<'a>(lab: &'a LabRegisters, controller: &mut Controller, sample: Telemetry) -> Cycle<'a> {
+    let now = lab.now_ms;
+    let battery = sample.battery_power.unwrap();
+    let grid = sample.grid_watts.unwrap();
+    let plan = match lab.dispatch.status(tick(now)) {
+        DispatchStatus::Active {
+            target,
+            grid_charging,
+            ..
+        } => {
+            let intent = Target {
+                battery: target,
+                grid_charging,
+            };
+            let limits = PowerLimits {
+                charge_watts: 1200,
+                discharge_watts: 1200,
+            };
+            let feedback = Feedback {
+                load_watts: sample.load_watts.unwrap(),
+                pv_watts: sample.pv_watts.unwrap(),
+                battery_power: battery,
+                grid_watts: grid,
+                soc: sample.soc.unwrap(),
+                age_ms: 0,
+                bms: limits,
+                inverter: limits,
+            };
+            let setpoint = controller.step(intent, Some(feedback), 1000).unwrap();
+            measured(ControlPlan { intent, setpoint }, now)
+        }
+        _ => Sample::missing(now),
+    };
+    Cycle {
+        now_ms: now,
+        dispatch: lab.dispatch.dispatch(),
+        plan,
+        response: ResponseFeedback {
+            topology: measured(TOPOLOGY, now),
+            grid_import_watts: measured(grid, now),
+            battery_power: measured(battery, now),
+        },
+    }
+}
+
+#[tokio::test]
+async fn lab_dispatch_tracks_native_gx_readback_and_releases_when_bridge_is_silent() {
+    let (gx, fixture, gx_server) = fake_gx().await;
+    let solis_listener = loopback().await;
+    let solis = solis_listener.local_addr().unwrap();
+    let lab = Arc::new(Mutex::new(LabRegisters {
+        gateway: GatewayRegisters::new(),
+        dispatch: SyntheticDispatch::new(
+            SyntheticProfile {
+                word_order: WordOrder::HighWordFirst,
+                watts_per_unit: NonZeroU32::MIN,
+                active_mode: 9,
+                standby_mode: 7,
+                grid_allowed_flags: 0x11,
+                pv_only_flags: 0x22,
+            },
+            DispatchLimits::new(1200, 1200, 6000, Renewal::CompleteCommandOnly).unwrap(),
+            tick(0),
+        )
+        .unwrap(),
+        now_ms: 0,
+    }));
+    let server = {
+        let lab = Arc::clone(&lab);
+        tokio::spawn(serve_endpoint(
+            solis_listener,
+            Endpoint::Solis,
+            Arc::new(Semaphore::new(1)),
+            None,
+            false,
+            move || {
+                let lab = Arc::clone(&lab);
+                (GxFault::None, move |request: &Adu| {
+                    respond(request, &mut *lab.lock().unwrap())
+                })
+            },
+        ))
+    };
+    let lab_fixture = Arc::clone(&fixture);
+    tokio::task::spawn_blocking(move || exercise_lab(gx, solis, &lab, &lab_fixture))
+        .await
+        .unwrap();
+    server.abort();
+    gx_server.abort();
+}
+
+fn exercise_lab(
+    gx: SocketAddr,
+    solis: SocketAddr,
+    lab: &Mutex<LabRegisters>,
+    fixture: &Mutex<FixtureGx>,
+) {
+    assert!(gx.ip().is_loopback() && solis.ip().is_loopback());
+    let runtime = crate::runtime().unwrap();
+    let mut bridge = runtime.block_on(TcpStream::connect(solis)).unwrap();
+    let exchange = LabExchange {
+        runtime: &runtime,
+        socket: runtime.block_on(TcpStream::connect(gx)).unwrap(),
+    };
+    let config = config(gx);
+    let mut client = runtime.block_on(async { GxClient::new(gx, Duration::from_secs(1), false) });
+    let site = SiteLimits {
+        max_charge_watts: 1200,
+        max_discharge_watts: 1200,
+        grid: GridLimits::AggregatePower {
+            max_import_watts: 1500,
+            max_export_watts: 800,
+        },
+        min_charge_percent: StateOfCharge::from_percent(10).unwrap(),
+        max_charge_percent: StateOfCharge::from_percent(90).unwrap(),
+    };
+    let mut gate = SiteConfig {
+        bridge_listen: Some(solis),
+        gx_endpoint: Some(gx),
+        site_limits: Some(site),
+        inverter_profile: Some(InverterProfile::MultiRsSolar486000),
+        physical_control_enabled: true,
+        ..SiteConfig::default()
+    }
+    .start()
+    .unwrap();
+    assert!(!gate.permits_physical_write());
+    assert!(fixture.lock().unwrap().transactions.is_empty());
+    gate.arm(ArmEvidence {
+        exclusive_owner: true,
+        site_and_device_verified: true,
+        healthy_verified_feedback: true,
+        fallback_verified: true,
+    })
+    .unwrap();
+    let mut controller = Controller::new(
+        site,
+        Tuning {
+            proportional_per_mille: 0,
+            integral_per_mille: 0,
+            max_correction_watts: 0,
+            slew_watts_per_second: 1500,
+            max_sample_age_ms: 1000,
+            max_step_ms: 1000,
+            pv_reserve_watts: 50,
+            min_discharge_efficiency_per_mille: 1000,
+        },
+    )
+    .unwrap();
+    let policy = RefreshPolicy::new(5000, 500, 300, 2000, 1000, 20, 20).unwrap();
+    let mut control = MockControl::new(mock_contract(), &mut gate, exchange, TOPOLOGY, policy);
+    runtime.block_on(async {
+        let enable = adu(1, 1, &[6, 0xac, 0x44, 0, 1]);
+        assert_eq!(
+            bridge_exchange(&mut bridge, enable.clone()).await.pdu(),
+            enable.pdu()
+        );
+        let target = adu(
+            1,
+            2,
+            &[16, 0xac, 0x49, 0, 4, 8, 0, 9, 0, 0, 2, 188, 0, 0x11],
+        );
+        assert_eq!(
+            bridge_exchange(&mut bridge, target).await.pdu(),
+            [16, 0xac, 0x49, 0, 4]
+        );
+    });
+
+    // These clock ticks proceed independently of the Bridge socket. There is no
+    // real-time wait for the lease. The fixture injects measured power separately
+    // from the write acknowledgment and settings readback.
+    for now in [100, 1000, 5100, 6000, 6100] {
+        if now == 1000 {
+            fixture.lock().unwrap().set_measured_response(700);
+        }
+        let sample = runtime
+            .block_on(read_telemetry(
+                &mut client,
+                &config,
+                Duration::from_millis(now),
+            ))
+            .unwrap();
+        let mut registers = lab.lock().unwrap();
+        registers.now_ms = now;
+        registers.gateway.latest = Some(sample);
+        let release = registers.dispatch.watchdog_tick(tick(now), Health::Healthy);
+        assert_eq!(
+            release,
+            (now == 6000).then_some(ReleaseRequired::LeaseExpired)
+        );
+        let cycle = cycle(&registers, &mut controller, sample);
+        let result = if now == 100 {
+            control.start(cycle)
+        } else {
+            control.tick(cycle)
+        };
+        assert!(
+            matches!(
+                (now, &result),
+                (100, CycleResult::AwaitingResponse)
+                    | (1000, CycleResult::Tracking)
+                    | (5100, CycleResult::Refreshed)
+                    | (
+                        6000,
+                        CycleResult::Stopped {
+                            reason: StopReason::LeaseInactive,
+                            release: ReleaseStatus::Confirmed,
+                        }
+                    )
+                    | (6100, CycleResult::Inactive)
+            ),
+            "tick {now}: {result:?}",
+        );
+        drop(registers);
+        if now == 1000 {
+            let power = runtime.block_on(bridge_exchange(&mut bridge, read(33149, 2)));
+            assert_eq!(power.pdu(), [4, 4, 0, 0, 2, 188]);
+        }
+    }
+    drop(control);
+    assert!(!gate.permits_physical_write());
+    let gx = fixture.lock().unwrap();
+    assert_eq!(gx.mode, 1);
+    assert_eq!(gx.target_watts, 900);
+    let writes: Vec<_> = gx
+        .transactions
+        .iter()
+        .copied()
+        .filter(|fc| *fc != 3)
+        .collect();
+    assert_eq!(writes, [16, 6, 16, 6]);
+}

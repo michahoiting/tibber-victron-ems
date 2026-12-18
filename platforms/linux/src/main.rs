@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod config;
+mod gateway;
 mod gx_client;
 mod gx_observe;
 mod modbus_log;
@@ -22,6 +23,7 @@ use tokio::sync::Semaphore;
 enum Command {
     Simulation(Invoked, Config),
     Observe(gx_observe::Config),
+    Gateway(gateway::Config),
     Help(&'static str),
     ValidateSiteLimits(PathBuf),
 }
@@ -29,6 +31,13 @@ enum Command {
 impl Command {
     fn parse() -> io::Result<Self> {
         let mut args = std::env::args().skip(1).peekable();
+        if args.peek().is_some_and(|argument| argument == "gateway") {
+            args.next();
+            return Ok(match gateway::Config::parse(args)? {
+                Some(config) => Self::Gateway(config),
+                None => Self::Help(gateway::HELP),
+            });
+        }
         if args.peek().is_some_and(|argument| argument == "observe-gx") {
             args.next();
             return Ok(match gx_observe::Config::parse(args)? {
@@ -92,6 +101,10 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Observe(config) => {
             runtime()?.block_on(gx_observe::observe(config))?;
+            return Ok(());
+        }
+        Command::Gateway(config) => {
+            runtime()?.block_on(gateway::run(config))?;
             return Ok(());
         }
         Command::ValidateSiteLimits(path) => {

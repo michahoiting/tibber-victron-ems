@@ -65,6 +65,19 @@ cargo run --locked -p tibber-victron-ems-linux -- observe-gx --gx-address 192.0.
 
 Use `observe-gx --help` for service selection and discovered inventory inputs. Add `--pv-inverter-unit UNIT` to report an AC PV inverter’s phase power separately from DC PV. The observer sends FC03 reads only. Review [GX observation](docs/research/gx-observation.md) for what the report measures and what still requires commissioning.
 
+## Read-only S6-EH1P gateway
+
+Run `gateway` to serve GX telemetry through the S6-EH1P candidate profile. This command polls the GX system for battery state of charge, battery power, grid power, load and DC PV. Supply the AC PV inverter's Unit ID on sites with AC-coupled solar so the profile reports the combined PV power. Missing or stale register data returns a Modbus exception. The Solis listener rejects dispatch writes and the GX client sends FC03 reads only.
+
+This example keeps the Solis listener on loopback and uses a documentation-only GX address. Replace the GX address and Unit IDs with the values for the installation.
+
+```bash
+cargo run --locked -p tibber-victron-ems-linux -- \
+  gateway --gx-address 192.0.2.10:502 --system-unit 100 --pv-inverter-unit 20
+```
+
+For an approved LAN test, set `--solis-bind` to the Linux host's private IPv4 address and `--bridge-peer` to the one permitted Bridge IPv4 address. The default Solis port is 1502. Use `--solis-port` to select another port. The Solis profile and device-control behavior still require verification with the installed Bridge and Multi RS.
+
 ## Mock Multi RS control
 
 Task 6.1 implements the candidate actuator behind the adapter's opt-in `mock-actuator` feature. Run its in-process GX tests with `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator`. See the [mock transaction sequence and verification limits](docs/research/victron-upstream.md#task-61-mock-actuator).
@@ -91,7 +104,7 @@ Ordinary logs can include transaction IDs, register addresses, exception codes a
 
 ### Modbus frame logging
 
-Pass `--log-modbus-frames` to `serve` or `observe-gx` and set `RUST_LOG=info,modbus_frames=trace` to record complete Modbus TCP ADUs on stderr. The flag is required even with `RUST_LOG=trace`. Each frame includes an endpoint label, the local and peer socket addresses, receive or transmit direction, a Unix timestamp in microseconds, the transaction and unit IDs, the function code, and the original bytes in hexadecimal. The bytes contain the register values as transmitted, including read replies and write requests.
+Pass `--log-modbus-frames` to `serve`, `gateway` or `observe-gx` and set `RUST_LOG=info,modbus_frames=trace` to record complete Modbus TCP ADUs on stderr. The flag is required even with `RUST_LOG=trace`. Each frame includes an endpoint label, the local and peer socket addresses, receive or transmit direction, a Unix timestamp in microseconds, the transaction and unit IDs, the function code, and the original bytes in hexadecimal. The bytes contain the register values as transmitted, including read replies and write requests.
 
 For the read-only GX client, add the same options to the observation command. This example uses a documentation-only address.
 

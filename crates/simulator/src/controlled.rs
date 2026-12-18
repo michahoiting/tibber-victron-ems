@@ -2,18 +2,13 @@
 
 use crate::{
     GxFault, Plant,
-    dispatch::{
-        SyntheticDispatch, SyntheticError, SyntheticProfile, SyntheticTarget, SyntheticWrite,
-        WordOrder,
-    },
+    dispatch::{SyntheticDispatch, SyntheticProfile, WordOrder},
 };
 use core::num::NonZeroU32;
 use tibber_victron_ems_application::{
     GridLimits, SiteLimits,
     control::{Controller, Feedback, PowerLimits, Release, Target, Tuning},
-    dispatch::{
-        DispatchLimits, DispatchStatus, Health, ReleaseRequired, Renewal, Tick, WriteError,
-    },
+    dispatch::{DispatchLimits, DispatchStatus, Health, ReleaseRequired, Renewal, Tick},
 };
 use tibber_victron_ems_domain::BatteryPower;
 use tibber_victron_ems_protocol_modbus::Exception;
@@ -168,31 +163,13 @@ impl ControlledDispatch {
         address: u16,
         words: &[u16],
     ) -> Result<(), Exception> {
-        if unit != 1 {
-            return Err(Exception::GatewayTargetUnavailable);
-        }
-        let write = match (address, words) {
-            (44100, [0]) => SyntheticWrite::Disable,
-            (44100, [1]) => SyntheticWrite::Enable,
-            (44105, [STANDBY, 0, 0, 0]) => SyntheticWrite::Standby { mode: STANDBY },
-            (44105, [mode, high, low, flags]) => SyntheticWrite::Commit {
-                mode: *mode,
-                flags: *flags,
-                target: SyntheticTarget::Complete([*high, *low]),
-                lease_ms: LEASE_MS,
-            },
-            (44100, [_]) => return Err(Exception::IllegalValue),
-            _ => return Err(Exception::IllegalAddress),
-        };
         let now = Tick::from_wrapping_millis(now_ms as u32);
-        match self.dispatch.write(now, write) {
-            Ok(Some(_)) => self.release(plant),
-            Ok(None) => {}
-            Err(SyntheticError::Dispatch(WriteError::TargetOutOfRange)) => {
-                return Err(Exception::IllegalValue);
-            }
-            Err(SyntheticError::Dispatch(_)) => return Err(Exception::ServerFailure),
-            Err(_) => return Err(Exception::IllegalValue),
+        if self
+            .dispatch
+            .write_registers(now, unit, address, words, LEASE_MS)?
+            .is_some()
+        {
+            self.release(plant);
         }
         Ok(())
     }

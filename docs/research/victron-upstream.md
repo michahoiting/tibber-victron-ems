@@ -64,7 +64,7 @@ The upstream `test/mapping_test.h`, CSV overlap/gap/column validation, `test/sim
 
 ## Task 6.1 mock actuator
 
-The portable `mock-actuator` feature builds the candidate actuator and its request/reply port. The only exchange implementation is an in-process test fixture. The Linux observer and simulator have no connection to this port.
+The portable `mock-actuator` feature builds the candidate actuator and its request/reply port. Task 6.1 exercised the port with an in-process test fixture. Task 6.1b also exercises it over loopback TCP in the Linux test suite. The Linux CLI uses the read-only GX client.
 
 The contract binds the selected service and Unit ID to unambiguous inventory, supplied firmware and topology evidence, observed readability, and the typed writable mappings for ESS mode and AC setpoint. The gate must be explicitly armed. Every active target is checked against the tighter of the contract and startup site import/export limits before any exchange. Sign translation is an explicit contract input. The AC-system path passes the aggregate setpoint through as one value.
 
@@ -93,7 +93,7 @@ Each tick reevaluates the dispatch lease and control evidence before any active 
 
 The mock supplies signed grid and battery power independently of register acknowledgements and readback. Command verification requires fresh post-write measurements inside the configured settling window and separate grid and battery tolerances. An unchanged refresh preserves response verification. Changes made while awaiting confirmation keep the earliest outstanding response deadline. Missing or ambiguous feedback, AC loss, a topology change or a failed response check inhibits further active writes. Release reuses the ownership and readback checks from task 6.1 and reports an unconfirmed outcome if those checks fail.
 
-The fixture uses configurable timing and tolerances and has no platform scheduler, live response mapping or write transport. A confirmed release establishes the mock handoff. Installed-firmware refresh timing, power-response tolerances and independent native fallback require commissioning evidence. PowerGuard timing applies to its limit paths.
+The task 6.1a fixture uses configurable timing and tolerances. The task 6.1b loopback tests connect it to the Linux Modbus TCP framing and GX telemetry. A confirmed release establishes the mock handoff. Installed-firmware refresh timing, power-response tolerances and independent native fallback require commissioning evidence. PowerGuard timing applies to its limit paths.
 
 ### Verification
 

@@ -4,7 +4,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tibber_victron_ems_adapter_victron::{ReadError, ReadHolding};
-use tibber_victron_ems_protocol_modbus::{FramingError, MAX_ADU_BYTES, StreamDecoder};
+use tibber_victron_ems_protocol_modbus::{Adu, FramingError, MAX_ADU_BYTES, StreamDecoder};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep_until, timeout_at};
@@ -140,12 +140,20 @@ async fn exchange(
     log_modbus_frames: bool,
 ) -> Result<(), GxError> {
     let frames = FrameLog::new(log_modbus_frames, "gx-client", socket);
-    let request_frame = request.request();
+    let response = exchange_frame(socket, &request.request(), &frames).await?;
+    request.decode(&response, words).map_err(GxError::Protocol)
+}
+
+pub(crate) async fn exchange_frame(
+    socket: &mut TcpStream,
+    request: &Adu,
+    frames: &FrameLog,
+) -> Result<Adu, GxError> {
     socket
-        .write_all(request_frame.as_bytes())
+        .write_all(request.as_bytes())
         .await
         .map_err(GxError::Io)?;
-    frames.record(Direction::Tx, &request_frame);
+    frames.record(Direction::Tx, request);
     let mut buffer = [0; MAX_ADU_BYTES];
     socket
         .read_exact(&mut buffer[..6])
@@ -165,7 +173,7 @@ async fn exchange(
         .map_err(frame_error)?
         .ok_or_else(|| frame_error(FramingError::Length))?;
     frames.record(Direction::Rx, &response);
-    request.decode(&response, words).map_err(GxError::Protocol)
+    Ok(response)
 }
 
 #[cfg(test)]
