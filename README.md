@@ -1,6 +1,8 @@
 # Tibber Battery EMS
 
-This repository contains the OpenSpec v0.3 plan and the Rust workspace. The gateway is in development. Technical specifications are in English for use by a coding agent. The initial proposed change is `bootstrap-tibber-victron-ems`. The baseline `openspec/specs/` is intentionally empty: the active bootstrap change is not archived yet.
+A local Rust gateway for Linux between a Tibber Bridge and a Victron Cerbo GX with a Multi RS Solar 48/6000. The Bridge connects to a Solis battery-inverter Modbus TCP endpoint on the gateway. The gateway reads telemetry and applies verified, bounded dispatch through the GX native Modbus TCP interface.
+
+The first delivery covers one verified Bridge profile and one commissioned installation. It is complete when the real Bridge can read the expected telemetry and, in an authorized test, command bounded charge and discharge with verified stop, release and fallback. The active [OpenSpec change](openspec/changes/bootstrap-tibber-victron-ems/tasks.md) records the current implementation and remaining acceptance checks.
 
 ## Getting started
 
@@ -13,7 +15,7 @@ openspec list
 openspec validate bootstrap-tibber-victron-ems --strict
 ```
 
-Review `proposal.md`, `design.md`, the ten delta specs and the tasks. Use `/opsx:apply bootstrap-tibber-victron-ems` where supported by your installed integration (check the generated agent instructions for exact syntax). Begin with foundation, Linux simulation and read-only telemetry. No actual Bridge/account testing or real battery actuation until the applicable approval and commissioning gates are satisfied. Archive only after the actual implementation has been reviewed against its specs.
+Review `proposal.md`, `design.md`, the capability specs and the tasks. Use `/opsx:apply bootstrap-tibber-victron-ems` where supported by your installed integration (check the generated agent instructions for exact syntax). Begin with foundation, Linux simulation and read-only telemetry. No actual Bridge/account testing or real battery actuation until the applicable approval and commissioning gates are satisfied. Archive only after the actual implementation has been reviewed against its specs.
 
 ## Rust workspace
 
@@ -72,8 +74,8 @@ Logs can include transaction IDs, register addresses, exception codes and messag
 
 ## Project decisions
 
-- Linux development workstation first, including temporary operation; ESP32-C6 is the eventual standalone target.
-- Victron Multi RS Solar 48/6000 with integrated MPPT first. Cerbo GX native Modbus TCP remains available.
+- Linux is the operational target for this delivery. An ESP32-C6 port can be proposed separately.
+- The Solis endpoint and the GX native endpoint use separate local addresses.
 - Rust Ports & Adapters, portable core, explicit control and safety boundaries.
 - Experimental Solis compatibility. No official Tibber compatibility or Grid Rewards guarantee.
 - Proposed runtime and timing values require validation. See the active change for task progress and verification. Live commissioning has yet to begin.
@@ -91,6 +93,6 @@ Logs can include transaction IDs, register addresses, exception codes and messag
 
 ## Changes in v0.3
 
-- Chapter 5 closed-loop simulation is implemented (PR #7); reference conformance is a separate pending work package in chapter 5A.
-- The pinned Node-RED flow is a host-only behavioral oracle for differential testing, not a production dependency. See [reference analysis](docs/research/node-red-reference.md) and the new reference-implementation-conformance spec.
+- Chapter 5 closed-loop simulation is implemented (PR #7). Use the existing simulator and replay fixtures to verify the gateway.
+- The full Node-RED comparison harness, historical PV yield reconciliation and alternative control interfaces are deferred. Consult the [pinned reference analysis](docs/research/node-red-reference.md) only to resolve a concrete protocol or safety question.
 - Existing provider authorization, physical arming and commissioning gates remain unchanged.

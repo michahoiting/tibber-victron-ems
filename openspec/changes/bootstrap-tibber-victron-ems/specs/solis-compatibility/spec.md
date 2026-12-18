@@ -8,17 +8,17 @@ Provide a versioned experimental Solis-compatible interface with traceable regis
 
 ### Requirement: Inverter profile
 
-The server SHALL expose a configurable S6-EH1P or S6-EH3P emulation profile with internally consistent identity data and a locally unique test identifier.
+The live server SHALL expose the Solis S6 profile verified for the target Tibber Bridge, with consistent identity and a verified register set. The production mapping SHALL cover the reads and dispatch writes required by that profile.
 
-#### Scenario: Single phase profile
+#### Scenario: Verified model identity
 
-- **WHEN** the operator selects the S6-EH1P profile
-- **THEN** register 35000 returns 2030
+- **WHEN** the Bridge requests inverter identity in the commissioned profile
+- **THEN** the gateway replies with the identity fields and model code validated for that profile
 
-#### Scenario: Three phase profile
+#### Scenario: Energy field needed by the selected Bridge profile
 
-- **WHEN** the operator selects the S6-EH3P profile
-- **THEN** register 35000 returns 2050
+- **WHEN** the verified Bridge profile requires a production energy field
+- **THEN** the gateway supplies it with the verified source, units and period or reports it unavailable
 
 ### Requirement: Telemetry register mapping
 

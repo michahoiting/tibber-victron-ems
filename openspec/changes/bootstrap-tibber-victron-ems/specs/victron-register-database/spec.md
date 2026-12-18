@@ -99,11 +99,11 @@ The generator SHALL distinguish C++-defined special mappings from ordinary CSV r
 
 ### Requirement: Portable generated API
 
-The register metadata and codec crate SHALL compile without std for the shared Linux/ESP32-C6 core. Parsing and generation SHALL run on the host, not on the target.
+The register metadata and codec crate SHALL compile without std. Parsing and generation SHALL run on the Linux development host.
 
-#### Scenario: Embedded build
+#### Scenario: Portable build check
 
-- **WHEN** the shared registry is built for ESP32-C6
+- **WHEN** the shared registry is compiled for the portable build check
 - **THEN** it requires neither filesystem CSV parsing nor a network fetch
 
 ### Requirement: Upstream compatibility regression tests

@@ -7,10 +7,10 @@ Two community projects provide complementary evidence: observed polling without 
 ## Goals / Non-Goals
 
 - One portable control core, independently testable without a GX or a Bridge.
-- Linux workstation is the first fully functional operational target; ESP32-C6 is the final target, not a Linux-dependent satellite.
-- Prioritize Multi RS Solar and integrated MPPT. Preserve extension points for future inverter profiles.
+- Deliver and commission the gateway on Linux. Keep the protocol and control core portable for potential future work.
+- Commission one installed Multi RS Solar topology and one Bridge-verified Solis profile. Limit telemetry to what the selected profile, controller and diagnostics need.
 - No cloud API emulation, reward claiming, spoofed physical certifications, BMS bypass, grid-code changes, or public Modbus service.
-- No production dependency on Node-RED, MQTT, direct VE.Can or D-Bus. Node-RED is a host-only test reference; the other interfaces remain research/alternative adapters.
+- Use native GX Modbus TCP for gateway I/O. Use pinned Node-RED evidence selectively for a concrete protocol ambiguity.
 
 ## Decisions
 
@@ -29,7 +29,6 @@ crates/
   simulator/          # In-memory plant + fault injection (host tooling)
 platforms/
   linux/              # Tokio runtime, sockets, config, logging, service/CLI
-  esp32c6/            # ESP HAL, Embassy runtime/networking, flash, diagnostics
 tools/
   victron-register-generator/ # host-only deterministic generator
 vendor/victron/dbus_modbustcp/ # pinned input files, SOURCE.md and MIT license
@@ -37,20 +36,20 @@ vendor/victron/dbus_modbustcp/ # pinned input files, SOURCE.md and MIT license
 
 Inbound use cases: `ReadTelemetry`, `ReadRegisters`, `WriteDispatchRegisters`, `UpdateTelemetry`, `TickControl`, `ArmControl`, `DisarmControl`, `ReadDiagnostics`. Outbound ports: `TelemetrySource`, `EssActuator`, `MonotonicClock`, `ConfigurationStore`, `DiagnosticSink`. The Modbus adapter cannot directly call a physical ESS write. A single control task owns dispatch state, actuator and safety gates. Avoid unbounded channels; prefer bounded requests with explicit error/backpressure.
 
-Alternative: reuse the Node-RED flow. Rejected as the primary implementation because embedded portability, explicit safety behavior and reproducible tests are central goals. Node-RED becomes a pinned, host-only behavioral oracle for differential testing; it is not a runtime dependency. See chapter 5A and [reference analysis](../../../docs/research/node-red-reference.md).
+Keep Rust simulation and replay as the verification path. The pinned Node-RED flow provides candidate behavior when a specific Bridge request needs investigation. See the [reference analysis](../../../docs/research/node-red-reference.md).
 
-### D2 — Linux first; ESP32-C6 ready
+### D2 — Linux deployment
 
 ```text
 Tibber Bridge (authorized local client)
           | Modbus TCP, gateway IP:502
- Linux workstation OR ESP32-C6
+ Linux gateway
   Solis server -> application/safety -> GX client
           | Modbus TCP, GX IP:502
  Cerbo GX / Venus OS -> VE.Can -> Multi RS Solar / BMS
 ```
 
-Use a dedicated LAN endpoint and DHCP reservation/static IP. On Linux, use a narrowly scoped bind capability or controlled local port forwarding if port 502 is needed; do not run as root simply to bind a port. Use port 1502 for local tests. Keep GX's native endpoint unchanged. On ESP32-C6, prefer a `no_std` Rust stack (esp-hal, Embassy, embassy-net; exact supported versions to be pinned after a build spike). Linux uses Tokio and the Rust `log` facade with `env_logger` on stderr. Embedded logging may use defmt or a verified equivalent. Use a host-driven simulator and common test vectors. Keep clock abstraction monotonic for deadlines; wall clock only for diagnostic timestamps. Keep configuration persistence separate from volatile arming/dispatch; never restore active dispatch on boot. Linux workstation must remain available (no suspend during live operation); avoid depending on an interactive terminal. Proxmox LXC/Raspberry Pi optional, not required deliverables.
+Use a dedicated LAN endpoint and DHCP reservation or static IP. On Linux, use a narrowly scoped bind capability or controlled local port forwarding if port 502 is needed. Use port 1502 for local tests and preserve the native GX endpoint. Use Tokio, the Rust `log` facade and `env_logger` on stderr. Keep deadlines monotonic and use wall time for diagnostic timestamps. Keep configuration persistence separate from volatile arming and dispatch. Run the operational gateway on an available Linux host with supervised service startup and unarmed restart.
 
 ### D3 — Evidence-first protocol profiles
 
@@ -62,7 +61,7 @@ Pin `attributes.csv`, `unitid2di.csv`, and `LICENSE.md` to the official Victron 
 
 ### D4 — Normalize telemetry and select a Multi RS adapter
 
-Internal signs: battery positive charging, grid positive import, PV and load nonnegative where appropriate. Use checked integer watts (i32/i64 intermediates), explicit SOC and voltage types, freshness and quality. In the reviewed Modbus implementation invalid D-Bus values can encode as zero; reserved registers can return 0xFFFF. Successful transport and a current poll timestamp do not prove source validity. Corroborate critical measurements using commissioned independent indicators or an approved validity strategy, otherwise refuse actuation. A zero BMS current limit must never authorize nonzero current. GX system telemetry is the default authoritative total. Select integrated MPPT device telemetry for breakdown and energy counters only; use it for the total only when the system total is unavailable and its coverage is verified. Record each counter's reset behavior. Do not equate user-reset yield with lifetime yield.
+Internal signs: battery positive charging, grid positive import, PV and load nonnegative where appropriate. Use checked integer watts (i32/i64 intermediates), explicit SOC and voltage types, freshness and quality. In the reviewed Modbus implementation invalid D-Bus values can encode as zero; reserved registers can return 0xFFFF. Successful transport and a current poll timestamp do not prove source validity. Corroborate critical measurements using commissioned independent indicators or an approved validity strategy, otherwise refuse actuation. A zero BMS current limit must never authorize nonzero current. Use the GX as the authoritative source for the required grid, load and battery readings. Keep AC PV and DC PV distinct when used for dispatch or feedback. Use one authoritative measurement for each PV contribution. Add a time-bounded energy field only where the verified Bridge profile requires it, with its source, units and period documented.
 
 Use GX system Unit ID 100 by default and discover or configure the other service-specific Unit IDs. Primary control candidate: `com.victronenergy.acsystem` registers 4921/4922–4923; alternative candidate: `com.victronenergy.multi` 4609/4610–4611. Choose one verified topology-specific control path, never write both indiscriminately. Verify whether the site requires manual mode configuration in VictronConnect; do not assume writing mode is supported just because it is listed in the register map. No automatic changes to unrelated settings. Verify setpoint meaning/sign, write atomicity, readback, grid charge restriction and release. Inverter-power D-Bus/MQTT control remains deferred because the required properties were not found in the examined Modbus CSV. `dbus-acsystem` v0.49 distributes the total AC setpoint equally across AC-connected units, with no division by the gateway. Its inverter setpoint is divided across all units; battery discharge setpoint distribution uses discharge capacity. AC-system mode and several settings are synchronized. A successful write may not reach a connected unit; verify readback and actual measured behavior. Revalidate topology and firmware before arming and fault on changes affecting the selected profile. First live scope is one commissioned Multi RS; multi-unit live operation requires separate commissioning and verified phase coverage. A capability record distinguishes metadata-present, runtime-readable, authorized/commissioned-write and unsupported/unverified states. A read probe alone never establishes writable support. D-Bus-only features (including PowerGuard and Dynamic ESS capability flag) cannot be inferred from Modbus. See `docs/research/victron-upstream.md` for exact sources and boundaries.
 
@@ -90,7 +89,7 @@ Task 6.1a uses an explicit mock scheduler clock and the existing dispatch lease.
 
 ### D7 — Diagnostics and tests
 
-Local CLI/status output: mode, lease, requested/limited/applied/observed power, source validity, last error, release result, firmware/profile. Runtime logs use bounded Modbus metadata such as transaction, function, register address, exception and message length. Raw frames, register values and installation identifiers stay out of these logs. Operator-authorized protocol captures are a separate diagnostics workflow. No public admin endpoint. Modbus TCP lacks native authentication: restrict inbound clients by local network/firewall and configured peer allowlist, and require separate operator arming. Separate debug fixtures from production data. Test fake clock, replay captures, property tests for framing and codecs, simulator fault injection, hardware-in-the-loop, reconnect and restart. Cross-compile core and firmware in CI, hardware verification manually recorded.
+Local CLI/status output: mode, lease, requested/limited/applied/observed power, source validity, last error, release result, firmware/profile. Runtime logs use bounded Modbus metadata such as transaction, function, register address, exception and message length. Raw frames, register values and installation identifiers stay out of these logs. Operator-authorized protocol captures are a separate diagnostics workflow. No public admin endpoint. Modbus TCP lacks native authentication: restrict inbound clients by local network/firewall and configured peer allowlist, and require separate operator arming. Separate debug fixtures from production data. Test fake clock, replay captures, property tests for framing and codecs, simulator fault injection, hardware-in-the-loop, reconnect and restart. Verify the portable core in CI and record the results of supervised hardware tests.
 
 ## Risks / Trade-offs
 
@@ -99,22 +98,20 @@ Local CLI/status output: mode, lease, requested/limited/applied/observed power, 
 - Native GX timeout may vary → measured device-side fallback is a hard gate, not a claimed 60-second guarantee.
 - PV aggregation and AC/DC losses may distort control → explicit coverage, no double count, feedback validation and conservative margins.
 - Multiple writers or control loops can conflict → single control owner, manual preflight and conflict monitoring.
-- Workstation sleep or MCU resets → boot unarmed, verified native fallback, operational availability checks.
+- Linux host suspend or restart → boot unarmed, verified native fallback, operational availability checks.
 - Unsupported provider integration or market participation → obtain applicable permissions; no Grid Rewards claims or automatic enrollment.
 
 ## Migration Plan
 
-1. Linux: local fake Bridge client and simulator only; no GX writes.
-2. Linux: connect GX read-only and compare with VRM/VictronConnect; collect firmware, topology, BMS and MPPT data.
-3. Authorized Bridge test: isolated simulator, capture actual requests and validate profile; no reward participation.
-4. Only after approvals and completed commissioning: supervised low-limit Linux hardware-in-the-loop; verify release, disconnect, restart and conflict behavior before enabling ordinary operation.
-5. Port runtime adapters to ESP32-C6, retain same shared behavior, validate network recovery and memory/latency; repeat commissioning gates.
-6. Cutover: disarm Linux, confirm native fallback and stopped writes, configure ESP32-C6 endpoint, commission and explicitly arm. Never arm both. Rollback: disarm ESP32-C6, verify release, return to approved native ESS mode or re-commission Linux. Do not rely on reconnect alone.
+1. Reuse the Linux simulator, fake Bridge client and read-only GX observation for development.
+2. With applicable authorization, capture only the intended Bridge profile against an isolated endpoint. Replay the required reads and dispatch writes before advertising live capability.
+3. Integrate the Linux GX control path. Verify the approved per-phase current and battery envelope, response, exclusive ownership and guarded release against mock endpoints.
+4. With separate authorization and completed safety prerequisites, run supervised bounded charge and discharge on the target installation. Confirm operator stop, lost communication, process failure and device-side fallback. Document returning control to the approved native ESS policy.
 
 ## Open Questions
 
-These are verification items that block live control rather than decisions to guess during coding: exact Multi RS tracker generation, firmware/GX version, service Unit IDs, BMS limits and site constraints; authoritative Solis semantics and live write sequence; native timeout/fallback and readback; actual Tibber permission and compatible device enrollment. See commissioning checklist and register evidence. Linux simulation work can proceed while these are unresolved.
+Verify the Bridge profile and required wire behavior, the commissioned GX setpoint and release path, and the validity of the battery permission and per-phase current data. Provider scope and supervised write approval remain required for the corresponding tests. See the [commissioning checklist](../../../docs/research/commissioning-checklist.md) and [register evidence](../../../docs/research/register-evidence.md).
 
-## Reference conformance after chapter 5
+## Deferred work
 
-Reuse the merged portable controller, closed-loop simulation and synthetic fixtures. Run the pinned reference and Rust on distinct loopback ports, with all reference physical I/O, persistence and time mocked. Compare decoded replies, virtual state, intended outputs and deterministic timing; classify matches, deliberate deviations, unresolved cases and not-run cases. Existing safety requirements take precedence over reference behavior. No reference result establishes provider authorization or installed Multi RS compatibility. Host-only comparisons precede live commissioning; ESP32-C6 reuses portable vectors during chapter 7 without Node-RED.
+Consider an ESP32-C6 port in a separate reviewed change. Historical PV yield reconciliation and the full Node-RED comparison harness are deferred. The delivery can use a focused reference vector if an observed Bridge request or a safety regression needs it.

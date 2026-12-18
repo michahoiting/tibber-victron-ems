@@ -2,6 +2,8 @@
 
 ## Scope and evidence
 
+The full comparison harness is deferred. This note preserves candidate behavior and vectors that can help resolve a specific required Bridge interaction.
+
 Reference B is [pieterjanvz/victron-solis-modbus, V2.1](https://github.com/pieterjanvz/victron-solis-modbus/tree/e135991f908adb29a9f6b628e3c271d4c05f1790), MIT, pinned commit `e135991f908adb29a9f6b628e3c271d4c05f1790`, flow blob `d8a4824284d737adf1f62a1fe18bd294bd684e0d`. The [flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/victron-solis-modbus.json) is more reliable for implemented behavior than its README or register map. This is a static review, not an executed comparison.
 
 The operator reports that this homebrew approach is permitted and appears to work with a Victron battery plant. The permission scope, actual Bridge firmware, dispatch traces, specific Multi RS support and Grid Rewards eligibility are not independently established. This report does not change the provider and operator gates in [Bridge interoperability](bridge-interoperability.md). Use local isolated simulation by default.
@@ -40,9 +42,9 @@ Golden candidate vectors (not captured traffic): +3000 W = 0000 012C; -3000 W = 
 
 ### V2.2 comparison case for register 33067
 
-Keep V2.1 as the Chapter 5A baseline. The additional case uses the [V2.2 flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/3733c33c2470c109a3a7f688f9da5880c90a8be9/victron-solis-modbus.json) at commit `3733c33c2470c109a3a7f688f9da5880c90a8be9`, flow blob `12f3570057aa30a0e4a2e83f06b86919adc525f8`. V2.2 exposes a configured virtual inverter rating as a big-endian unsigned 16-bit value in units of 10 VA. The V2.1 flow returns zero for the same address.
+V2.1 is the pinned reference baseline. The additional case uses the [V2.2 flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/3733c33c2470c109a3a7f688f9da5880c90a8be9/victron-solis-modbus.json) at commit `3733c33c2470c109a3a7f688f9da5880c90a8be9`, flow blob `12f3570057aa30a0e4a2e83f06b86919adc525f8`. V2.2 exposes a configured virtual inverter rating as a big-endian unsigned 16-bit value in units of 10 VA. The V2.1 flow returns zero for the same address.
 
-Use the isolated Chapter 5A harness, with a matching client unit and fresh mock telemetry. Start V2.2 with empty flow context for the unset case. For the configured case, feed the cache function a synthetic `RatedPower` input with numeric payload `15000`. This yields `1500` (`05 DC`) on the wire. The fixture rating is independent of the site's battery power and grid current limits.
+If this register is required, use an isolated reference harness, with a matching client unit and fresh mock telemetry. Start V2.2 with empty flow context for the unset case. For the configured case, feed the cache function a synthetic `RatedPower` input with numeric payload `15000`. This yields `1500` (`05 DC`) on the wire. The fixture rating is independent of the site's battery power and grid current limits.
 
 | Request PDU | V2.1 expected reply | V2.2 expected reply, unset | V2.2 expected reply, 15,000 VA | Current Rust expected reply |
 |---|---|---|---|---|
@@ -77,4 +79,4 @@ Reference writes legacy settings paths /Settings/DynamicEss/Mode and /Settings/C
 
 Run a pinned, isolated reference harness with fake inputs, outputs and deterministic clock alongside the Rust loopback endpoint. Normalize transaction identifiers only when necessary; compare decoded payload, exception, state, intended output and timing separately. Keep exact raw vectors for codec checks. Record reference revision, fixture provenance, input timeline and expected/actual results. Classify each result as match, intentional deviation, unresolved or not run. Never make a match a safety criterion when the reference is defective. Existing synthetic fixtures and community-observed reads retain their provenance; only independently authorized sanitized captures can establish observed Bridge writes.
 
-No Node-RED run, differential test, real Bridge pairing or hardware write was performed for this document. The new OpenSpec capability defines future work.
+No Node-RED run, differential test, real Bridge pairing or hardware write was performed for this document.

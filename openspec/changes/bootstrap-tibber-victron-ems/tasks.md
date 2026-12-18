@@ -1,6 +1,6 @@
 # Implementation plan
 
-All tasks are initially unchecked. Implement in order; a blocked physical-control gate does not block simulation work. Do not mark a test as passed without its recorded result. Split into smaller OpenSpec changes if needed, retaining the requirements and traceability.
+Deliver one Linux Rust gateway between Tibber Bridge and the installed Victron GX/Multi RS, using the Solis battery-inverter Modbus TCP interface on the Bridge side and native Modbus TCP on the GX side. The release requires an authorized Bridge read and dispatch sequence, bounded battery charge and discharge on the target installation, and verified release and native fallback. Keep each active task tied to that interface, safe operation or the Linux installation. Record test evidence before checking off a task.
 
 ## 1. Foundation and research
 
@@ -45,7 +45,7 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
   - Reviewed the public Dutch app and VPP terms and the supported Solis setup. Emulator testing scope is unconfirmed. Local simulation is the selected path. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
 - [ ] 4.2 If authorized, connect Bridge only to an isolated simulator; capture identification, FC03/04 reads, FC06/16 writes and timing with Wireshark or equivalent. Record firmware and selected profile.
   - Pending applicable provider scope and operator approval. No real Bridge, pairing, capture, or physical writes in this pass. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
-- [ ] 4.3 Compare captures to both reference projects; resolve identity, energy, SOC, battery-power and dispatch mappings or explicitly flag unknowns. Produce sanitized replay fixtures.
+- [ ] 4.3 Resolve the identity, telemetry and dispatch fields required by the captured Bridge profile, including energy fields only when required. Reuse reference evidence for specific ambiguities and verify sanitized replay fixtures.
   - Compared both pinned references and documented unresolved fields. Community-observed request spans and synthetic replay are available. An authorized Bridge capture and its sanitized replay remain pending. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
 - [x] 4.4 Determine dispatch enable, atomic commit, lease renewal, mode and function flag semantics; record evidence for each, or disable unsupported live features.
   - Unverified live dispatch features remain disabled. Synthetic checks verify an inactive signature/status, exact-pair test target storage only, rejected timer/mode/flag writes, and no effect on fake GX battery power. See [Bridge interoperability research](../../../docs/research/bridge-interoperability.md).
@@ -67,48 +67,33 @@ All tasks are initially unchecked. Implement in order; a blocked physical-contro
 - [x] 5.6 Integrate simulator end-to-end from Modbus dispatch to plant response; run regression and long-running fault tests.
   - Verified atomic Modbus dispatch and read-only fake GX response, then idle expiry in a loopback TCP smoke test (712 W to 0 W). Deterministic 24-hour runs covered timeout, disconnect and unavailable telemetry with no restart after recovery. Foundation checks (68 tests and portable build) and strict OpenSpec validation passed. Physical GX writes were not run.
 
-## 5A. Node-RED reference conformance (host-only)
-
-Chapter 5 was completed by PR #7. Reuse its controller, simulated dispatch path and existing regression fixtures; this chapter adds independent reference comparison, not another controller implementation. Complete host-only comparisons before live commissioning; mock-only chapter 6 work may proceed independently. See [reference analysis](../../../docs/research/node-red-reference.md) and the reference-implementation-conformance delta spec.
-
-- [ ] RIC-T01 Verify pinned flow/license retrieval and document isolation procedure (RIC-001, RIC-002).
-- [ ] RIC-T02 Create headless Node-RED harness on Linux; mock physical I/O, persistence and clock; prove loopback isolation (RIC-003).
-- [ ] RIC-T03 Extract golden vectors from reference behavior, separately labeled from captured and existing synthetic fixtures (RIC-005).
-- [ ] RIC-T04 Compare FC03/04/06/16 identity, telemetry, exceptions and framing against Rust; report mismatches (RIC-004).
-  - Compare [register 33067](../../../docs/research/node-red-reference.md#v22-comparison-case-for-register-33067) with FC03 and FC04 using V2.1 as the baseline and V2.2 as a supplementary case. Exercise the unset and configured ratings and record the Rust exception separately.
-- [ ] RIC-T05 Compare dispatch storage, atomicity, enable, flags, lease and truthful status; add intentional-deviation regression tests using the existing chapter 5 state machine (RIC-006, RIC-008).
-- [ ] RIC-T06 Compare existing chapter 5 feed-forward and PI trajectories with deterministic inputs and safe constraints; document differences, do not transplant tuning (RIC-007).
-- [ ] RIC-T07 Verify Multi RS adapter assumptions and integrated MPPT counting in mock GX tests; coordinate with chapter 6.1/6.1a (RIC-009).
-- [ ] RIC-T08 Run shared portable vectors on Linux and later ESP32-C6 as part of 7.3; document results and discrepancies. Target execution is not a prerequisite for Linux commissioning (RIC-010).
-- [ ] RIC-T09 Review source attribution, evidence classifications, authorization and isolation; record reproducible commands/results and validate OpenSpec before archive (RIC-011, RIC-012).
-
 ## 6. Multi RS physical-control adapter and gated commissioning
 
 - [x] 6.1 Implement candidate actuator against mock GX, including capability checks, readback, verified release contract and bounded writes; test failure at every transition.
   - Verified bounded acquisition, signed atomic FC16 writes, active updates, readback and native-mode release against the in-process GX. Fault injection covered uncertain writes, failed release and ownership conflicts. Foundation checks, the 18 focused-feature tests and strict OpenSpec validation passed. See the [mock actuator evidence](../../../docs/research/victron-upstream.md#task-61-mock-actuator).
 - [x] 6.1a Implement periodic unchanged setpoint refresh and actual-response verification on mock GX; test lease expiry, lost AC connection, topology changes, no-write mode and missed refresh. Do not assume PowerGuard expiry equals ESS fallback.
   - Verified unchanged refresh against the mock GX with an independent dispatch deadline and separate measured-power feedback. Tests covered expiry, lost AC, topology changes, no-write mode, missed refresh and unconfirmed response or release. Foundation checks, the 33 mock-feature tests and strict OpenSpec validation passed. See the [mock refresh evidence](../../../docs/research/victron-upstream.md#task-61a-mock-refresh-and-response).
+- [ ] 6.1b Wire the Linux Solis endpoint, dispatch service and native GX Modbus client for the selected profile. Verify the full path with fake Bridge and GX endpoints from readback through lease expiry and release, including startup with the write gate closed.
+- [ ] 6.1c Apply the approved 25 A per-phase import and export ceilings to battery dispatch using verified current telemetry. Test asymmetric L1/L2/L3 loads, an exceeded ceiling and unavailable or stale phase current. Verify the controller limits dispatch or releases safely when a command cannot stay within the envelope.
 - [ ] 6.2 Record actual Multi RS variant, firmware, GX version, BMS, Unit IDs, wiring/measurement topology and approved site limits; complete the commissioning preflight checklist.
   - The [read-only preflight record](../../../docs/research/commissioning-preflight.md) captures the available inventory and hardware observations. The Multi RS variant and firmware are confirmed by the operator’s product screen. VRM planning values are recorded separately from the corroborated 25.0 A AC limit. CAN-bus BMS limits and module status were corroborated. The GX screens record AC input-only load configuration, DVCC with JK-BMS selected, a configured 56.8 V charging ceiling and alarm status at the time of observation. Repeated FC03 samples retained ambiguous permission zeros alongside BMS-reported discharge. The direct-source check was unavailable. The operator confirmed three-phase metering immediately downstream of the utility meter, the Multi RS and SolarEdge on L1, SolarEdge downstream of the meter, and unused Multi RS AC-out and PV trackers. The site limits are operator-approved. Installer confirmation of grid code and protection settings, CT orientation and phase labels, and validity of the direct BMS permission flags remain pending. Dynamic ESS is in Automatic mode, so exclusive control is unresolved.
   - The [daylight power balance](../../../docs/research/commissioning-preflight.md#daylight-power-balance) confirmed 143–147 W of SolarEdge AC PV on L1. The calculated household load was within 30 W of the GX report across six FC03 snapshots. The [yield cross-check](../../../docs/research/commissioning-preflight.md#solaredge-daily-yield-cross-check) recorded 30 Wh on the cumulative SolarEdge counter over about 15 minutes. Same-day SolarEdge and VRM totals remain pending.
 - [ ] 6.3 Obtain explicit operator approval and applicable provider authorization for the intended test. Verify native control path, timeout, grid charging and release behavior in supervised restricted-power commissioning with competing controllers disabled. Stop if any prerequisite fails.
-- [ ] 6.4 Verify BMS/SOC limits, import/export permissions, sign/scale, actual battery tracking and integrated MPPT behavior at bounded approved power; record results.
+- [ ] 6.4 Verify BMS/SOC limits, import/export permissions, sign/scale, actual battery tracking and required PV power feedback at bounded approved power. Record measured results and compare them against the approved limits.
 - [ ] 6.5 Test Bridge silence, GX disconnect, process crash, reboot, invalid telemetry and release failure; verify independent native fallback and no unapproved automatic re-arm.
 - [ ] 6.6 Approve Linux live operation only after all hard gates pass; document runbook, rollback, monitoring and remaining unsupported features.
 
-## 7. ESP32-C6 target
-
-- [ ] 7.1 Run an ESP32-C6 build spike; pin compatible esp-hal/Embassy/network tooling and document target toolchain and flash layout.
-- [ ] 7.2 Implement Wi-Fi and bounded async TCP adapters, monotonic clock, configuration storage and logging; verify on hardware without physical writes.
-- [ ] 7.3 Run common protocol/control vectors on Linux and target; measure memory, stack, timing, reconnection and watchdog behavior.
-- [ ] 7.4 Test brownout/reset, Wi-Fi loss, configuration corruption and power restoration; verify boot unarmed and safe device fallback.
-- [ ] 7.5 Repeat live commissioning gates on ESP32-C6, with Linux disarmed; document cutover and tested rollback.
-
 ## 8. Acceptance and documentation
 
-- [ ] 8.1 Maintain requirement-to-test traceability; record passed, failed, blocked and not-run cases, including all scenarios in the delta specs.
-- [ ] 8.2 Publish verified register profiles, limitations, installation/runbook and source attribution. Do not claim official compatibility or Grid Rewards eligibility without independent confirmation.
+- [ ] 8.1 Maintain requirement-to-test traceability; record the results and blockers for the active Linux gateway requirements.
+- [ ] 8.2 Publish the verified Bridge profile, limitations, Linux installation and rollback instructions, and source attribution. Do not claim official compatibility or Grid Rewards eligibility without independent confirmation.
 - [ ] 8.3 Review Rust architecture, safety and dependency licenses; validate OpenSpec and archive only after implemented behavior matches the approved specs.
 
 - [ ] 8.4 Review upstream provenance, generated output drift, capability coverage and AGENTS.md compliance; record unsupported functions and verify that no D-Bus-only feature is silently exposed over Modbus.
-- [ ] 8.5 Research future PowerGuard and alternative D-Bus/MQTT strategies using official source and simulator only; record findings and open a separate change if warranted. No implementation or hardware enablement in this change.
+
+## Deferred work
+
+- ESP32-C6 can be proposed as a separate port after the Linux gateway is delivered.
+- The full Node-RED comparison harness is outside the active plan. Keep the pinned source and v2.2 register 33067 case as research evidence for a specific observed protocol problem.
+- Historical SolarEdge/VRM yield reconciliation, extra telemetry and dashboards are outside the delivery. Include an energy field only if the verified Bridge profile requires it.
+- PowerGuard, alternate inverter or battery actuation, and alternative D-Bus/MQTT transports require a separate reviewed change.
