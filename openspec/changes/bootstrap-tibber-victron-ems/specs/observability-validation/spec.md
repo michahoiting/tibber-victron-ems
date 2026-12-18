@@ -33,6 +33,12 @@ The Linux simulator SHALL model energy flows, telemetry faults and limits and SH
 - **WHEN** a test client sends a valid charging request
 - **THEN** the simulated battery changes state without any GX control writes
 
+#### Scenario: Opt-in network test endpoint
+
+- **WHEN** an operator explicitly configures an isolated S6-EH1P simulation address and a single Bridge peer address
+- **THEN** the Solis endpoint serves simulated telemetry only to that peer and the fake GX listener remains on loopback
+- **AND** other peers are disconnected before their Modbus requests are processed
+
 ### Requirement: Verification suite
 
 The project SHALL maintain automated tests for encoding, framing, mapping, state transitions, limits, watchdog, and simulated feedback behavior.

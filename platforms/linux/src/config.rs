@@ -1,4 +1,4 @@
-use std::io;
+use std::{io, net::Ipv4Addr};
 
 use tibber_victron_ems_protocol_solis::Profile;
 use tibber_victron_ems_simulator::GxFault;
@@ -7,7 +7,9 @@ pub const HELP: &str = "\
 Usage: tibber-victron-ems-linux [serve|diagnose|observe-gx|validate-site-limits] [options]
 
 Options
-  --solis-port PORT          Loopback Solis port (default 1502)
+  --solis-port PORT          Solis port (default 1502)
+  --bridge-test-bind IP      Private IPv4 address for an isolated EH1P simulation
+  --bridge-test-peer IP      Sole allowed client IPv4 address (requires --bridge-test-bind)
   --gx-port PORT             Loopback fake GX port (default 1503)
   --max-clients COUNT        Combined connection limit, 1–64 (default 8)
   --profile eh1p|eh3p        Experimental profile (default eh1p)
@@ -27,9 +29,16 @@ pub enum Invoked {
     Help,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BridgeTest {
+    pub bind_ip: Ipv4Addr,
+    pub peer_ip: Ipv4Addr,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub solis_port: u16,
+    pub bridge_test: Option<BridgeTest>,
     pub gx_port: u16,
     pub max_clients: usize,
     pub profile: Profile,
@@ -45,6 +54,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             solis_port: 1502,
+            bridge_test: None,
             gx_port: 1503,
             max_clients: 8,
             profile: Profile::SinglePhase,
@@ -73,6 +83,8 @@ impl Config {
             _ => Invoked::Serve,
         };
         let mut config = Self::default();
+        let mut bridge_bind = None;
+        let mut bridge_peer = None;
         while let Some(flag) = args.next() {
             let mut value = || {
                 args.next()
@@ -81,6 +93,8 @@ impl Config {
             match flag.as_str() {
                 "--help" | "-h" => return Ok((Invoked::Help, config)),
                 "--solis-port" => config.solis_port = parse_number(&value()?, &flag)?,
+                "--bridge-test-bind" => bridge_bind = Some(parse_ipv4(&value()?, &flag)?),
+                "--bridge-test-peer" => bridge_peer = Some(parse_ipv4(&value()?, &flag)?),
                 "--gx-port" => config.gx_port = parse_number(&value()?, &flag)?,
                 "--max-clients" => config.max_clients = parse_number(&value()?, &flag)?,
                 "--target-watts" => config.target_watts = parse_number(&value()?, &flag)?,
@@ -111,8 +125,29 @@ impl Config {
                 _ => return Err(invalid("unknown option; use --help")),
             }
         }
+        config.bridge_test = match (bridge_bind, bridge_peer) {
+            (None, None) => None,
+            (Some(bind_ip), Some(peer_ip)) => {
+                if invoked != Invoked::Serve || config.profile != Profile::SinglePhase {
+                    return Err(invalid("Bridge test requires serve with the eh1p profile"));
+                }
+                if !(bind_ip.is_private() && peer_ip.is_private()
+                    || bind_ip.is_loopback() && peer_ip.is_loopback())
+                {
+                    return Err(invalid(
+                        "Bridge test requires two private IPv4 addresses or two loopback addresses",
+                    ));
+                }
+                Some(BridgeTest { bind_ip, peer_ip })
+            }
+            _ => {
+                return Err(invalid(
+                    "Bridge test requires both bind and peer IPv4 addresses",
+                ));
+            }
+        };
         if config.solis_port != 0 && config.solis_port == config.gx_port {
-            return Err(invalid("Solis and fake GX require distinct loopback ports"));
+            return Err(invalid("Solis and fake GX require distinct ports"));
         }
         if !(1..=64).contains(&config.max_clients) {
             return Err(invalid("max clients must be between 1 and 64"));
@@ -126,6 +161,12 @@ impl Config {
         }
         Ok((invoked, config))
     }
+}
+
+fn parse_ipv4(value: &str, flag: &str) -> io::Result<Ipv4Addr> {
+    value
+        .parse()
+        .map_err(|_| invalid(&format!("invalid IPv4 address for {flag}")))
 }
 
 fn parse_number<T: std::str::FromStr>(value: &str, flag: &str) -> io::Result<T> {
@@ -143,12 +184,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bridge_test_requires_an_explicit_local_address_and_peer_on_eh1p_serve() {
+        let bind = "--bridge-test-bind";
+        let peer = "--bridge-test-peer";
+        let host = "192.168.10.20";
+        let bridge = "192.168.10.30";
+        let parse = |args: &[&str]| Config::parse(args.iter().map(|arg| (*arg).into()));
+
+        let (_, config) = parse(&["serve", bind, host, peer, bridge]).unwrap();
+        assert_eq!(
+            config.bridge_test,
+            Some(BridgeTest {
+                bind_ip: host.parse().unwrap(),
+                peer_ip: bridge.parse().unwrap(),
+            })
+        );
+        assert!(parse(&["serve", bind, "127.0.0.1", peer, "127.0.0.2"]).is_ok());
+
+        for args in [
+            vec!["serve", bind, host],
+            vec!["serve", peer, bridge],
+            vec!["serve", bind, "0.0.0.0", peer, bridge],
+            vec!["serve", bind, "8.8.8.8", peer, bridge],
+            vec!["serve", bind, host, peer, "8.8.8.8"],
+            vec!["serve", bind, host, peer, "127.0.0.1"],
+            vec!["serve", bind, host, peer, "not-an-address"],
+            vec!["serve", bind, host, peer, bridge, "--profile", "eh3p"],
+            vec!["diagnose", bind, host, peer, bridge],
+        ] {
+            assert!(parse(&args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
     fn configuration_defaults_are_local_and_invalid_options_are_rejected() {
         let (_, defaults) = Config::parse([]).unwrap();
         assert_eq!(
             (defaults.solis_port, defaults.gx_port, defaults.max_clients),
             (1502, 1503, 8)
         );
+        assert_eq!(defaults.bridge_test, None);
         assert!(!defaults.test_registers);
         assert!(!defaults.simulate_dispatch);
         assert!(

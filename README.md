@@ -34,9 +34,23 @@ cargo run --locked -p tibber-victron-ems-linux -- serve
 cargo run --locked -p tibber-victron-ems-linux -- diagnose --target-watts 1200
 ```
 
-Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback. The platform runs the synthetic plant and opens no GX client connection.
+Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback by default. The platform runs the synthetic plant and opens no GX client connection.
 
 The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. Use `serve --simulate-dispatch` to exercise the separate closed-loop fixture from a synthetic Modbus client. See the [simulation profile notes](docs/research/solis-simulation.md) for exact write payloads and fake GX readback.
+
+## Isolated S6-EH1P Bridge test
+
+For an authorized isolated test, set both the Linux test address and the single permitted Bridge address. Replace the example addresses with those on the isolated test network.
+
+```bash
+RUST_LOG=trace RUST_LOG_STYLE=never cargo run --locked -p tibber-victron-ems-linux -- \
+  serve --profile eh1p --bridge-test-bind 192.168.10.20 \
+  --bridge-test-peer 192.168.10.30 --solis-port 1502 2>bridge-test.log
+```
+
+This exposes the simulated Solis endpoint and leaves fake GX on loopback. The server closes connections from other source addresses. The initial test uses simulated telemetry and rejects dispatch writes by default. The existing `--test-registers` and `--simulate-dispatch` options operate on simulation state only.
+
+The log records Modbus metadata for the Solis and fake GX listeners. For replayable request and response bytes, collect a separate authorized capture on the isolated test network. Keep the raw capture local and sanitize any fixture before publishing. See [Bridge interoperability](docs/research/bridge-interoperability.md#replay-and-future-evidence).
 
 ## Read-only GX observation
 

@@ -1,8 +1,11 @@
 use crate::config::Config;
 use log::{debug, trace, warn};
-use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use std::{
+    io,
+    net::{IpAddr, Ipv4Addr},
+};
 use tibber_victron_ems_domain::BatteryPower;
 use tibber_victron_ems_protocol_modbus::{
     Adu, Exception, MAX_ADU_BYTES, RegisterTable, Registers, StreamDecoder, respond,
@@ -161,9 +164,14 @@ pub async fn handle_connections(
     endpoint: Endpoint,
     simulation: Arc<Mutex<Simulation>>,
     slots: Arc<Semaphore>,
+    allowed_peer: Option<Ipv4Addr>,
 ) -> io::Result<()> {
     loop {
-        let (socket, _) = listener.accept().await?;
+        let (socket, peer) = listener.accept().await?;
+        if allowed_peer.is_some_and(|allowed| peer.ip() != IpAddr::V4(allowed)) {
+            debug!("Connection rejected by Bridge test peer filter");
+            continue;
+        }
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
             debug!("Connection limit reached endpoint={endpoint:?}");
             drop(socket);
@@ -256,7 +264,6 @@ async fn handle_client(
 mod tests {
     use super::*;
     use crate::config::Config;
-    use std::net::Ipv4Addr;
     use tibber_victron_ems_protocol_modbus::Identity;
 
     fn read_request(transaction: u16, unit: u8, function: u8, address: u16) -> Adu {
@@ -514,6 +521,7 @@ mod tests {
             Endpoint::Solis,
             simulation,
             Arc::new(Semaphore::new(2)),
+            None,
         ));
         let mut first = TcpStream::connect(address).await.unwrap();
         let mut second = TcpStream::connect(address).await.unwrap();
@@ -542,6 +550,48 @@ mod tests {
         let replies = read_bytes::<22>(&mut first).await;
         assert_eq!(&replies[..2], &[0, 1]);
         assert_eq!(&replies[11..13], &[0, 2]);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn bridge_test_rejects_other_peers_and_serves_eh1p_to_the_allowed_peer() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let allowed_ip = Ipv4Addr::new(127, 0, 0, 2);
+        let simulation = Arc::new(Mutex::new(Simulation::new(&Config::default()).unwrap()));
+        let server = tokio::spawn(handle_connections(
+            listener,
+            Endpoint::Solis,
+            simulation,
+            Arc::new(Semaphore::new(1)),
+            Some(allowed_ip),
+        ));
+
+        let mut rejected = TcpStream::connect(address).await.unwrap();
+        let result = timeout(Duration::from_secs(2), rejected.read(&mut [0]))
+            .await
+            .unwrap();
+        assert!(
+            matches!(result, Ok(0))
+                || result.is_err_and(|e| e.kind() == io::ErrorKind::ConnectionReset)
+        );
+
+        let source = tokio::net::TcpSocket::new_v4().unwrap();
+        source.bind((allowed_ip, 0).into()).unwrap();
+        let mut allowed = source.connect(address).await.unwrap();
+        let identity = read_request(1, 1, 4, 35000);
+        allowed.write_all(identity.as_bytes()).await.unwrap();
+        assert_eq!(
+            read_bytes::<11>(&mut allowed).await,
+            [0, 1, 0, 0, 0, 5, 1, 4, 2, 7, 238]
+        );
+
+        let enable = single_write(1, 44100, 1);
+        allowed.write_all(enable.as_bytes()).await.unwrap();
+        assert_eq!(
+            read_bytes::<9>(&mut allowed).await,
+            [0, 2, 0, 0, 0, 3, 1, 0x86, 2]
+        );
         server.abort();
     }
 

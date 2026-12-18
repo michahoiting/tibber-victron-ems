@@ -137,14 +137,19 @@ fn runtime() -> io::Result<tokio::runtime::Runtime> {
 }
 
 async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
-    let solis = TcpListener::bind((Ipv4Addr::LOCALHOST, config.solis_port)).await?;
+    let solis_ip = config
+        .bridge_test
+        .map_or(Ipv4Addr::LOCALHOST, |test| test.bind_ip);
+    let allowed_peer = config.bridge_test.map(|test| test.peer_ip);
+    let solis = TcpListener::bind((solis_ip, config.solis_port)).await?;
     let gx = TcpListener::bind((Ipv4Addr::LOCALHOST, config.gx_port)).await?;
     info!(
-        "Linux simulation listening solis={} fake_gx={} profile={} clients={} gx_fault={:?} test_registers={} simulate_dispatch={}",
+        "Linux simulation listening solis={} fake_gx={} profile={} clients={} bridge_test={} gx_fault={:?} test_registers={} simulate_dispatch={}",
         solis.local_addr()?,
         gx.local_addr()?,
         config.profile.model(),
         config.max_clients,
+        config.bridge_test.is_some(),
         config.fault,
         config.test_registers,
         config.simulate_dispatch,
@@ -156,9 +161,10 @@ async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
             solis,
             Endpoint::Solis,
             Arc::clone(&shared),
-            Arc::clone(&slots)
+            Arc::clone(&slots),
+            allowed_peer
         ),
-        handle_connections(gx, Endpoint::Gx, Arc::clone(&shared), slots),
+        handle_connections(gx, Endpoint::Gx, Arc::clone(&shared), slots, None),
         async {
             if config.simulate_dispatch {
                 run_watchdog(shared).await
