@@ -34,9 +34,26 @@ cargo run --locked -p tibber-victron-ems-linux -- serve
 cargo run --locked -p tibber-victron-ems-linux -- diagnose --target-watts 1200
 ```
 
-Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback. The platform runs the synthetic plant and opens no GX client connection.
+Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback by default. The platform runs the synthetic plant and opens no GX client connection.
 
 The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. Use `serve --simulate-dispatch` to exercise the separate closed-loop fixture from a synthetic Modbus client. See the [simulation profile notes](docs/research/solis-simulation.md) for exact write payloads and fake GX readback.
+
+## Isolated S6-EH1P Bridge test
+
+For an authorized isolated test, set both the Linux test address and the single permitted Bridge address. Replace the example addresses with those on the isolated test network.
+
+```bash
+umask 077
+RUST_LOG=info,modbus_frames=trace RUST_LOG_STYLE=never \
+  cargo run --locked -p tibber-victron-ems-linux -- \
+  serve --profile eh1p --bridge-test-bind 192.168.10.20 \
+  --bridge-test-peer 192.168.10.30 --solis-port 1502 \
+  --log-modbus-frames 2>bridge-test.log
+```
+
+This exposes the simulated Solis endpoint and leaves fake GX on loopback. The server closes connections from other source addresses. The initial test uses simulated telemetry and rejects dispatch writes by default. The existing `--test-registers` and `--simulate-dispatch` options operate on simulation state only.
+
+The frame log labels the Solis and fake GX listeners separately. See [Modbus frame logging](#modbus-frame-logging) and the [Bridge interoperability research](docs/research/bridge-interoperability.md#replay-and-future-evidence).
 
 ## Read-only GX observation
 
@@ -70,7 +87,22 @@ The Linux commands and register generator use the Rust `log` facade with `env_lo
 
 The default level is `INFO`. On `serve` and `diagnose`, `--verbose` changes the default to `DEBUG`. An explicit `RUST_LOG` takes precedence. Examples include `RUST_LOG=warn` for warnings and errors, `RUST_LOG=trace` for framing and retry details, and `RUST_LOG=off` to silence logs. Use a module filter such as `RUST_LOG=info,tibber_victron_ems_linux::gx_client=trace` to follow one component.
 
-Logs can include transaction IDs, register addresses, exception codes and message lengths. They omit raw frames, register values and installation identifiers. The diagnostic report itself can contain site data, so review it before sharing.
+Ordinary logs can include transaction IDs, register addresses, exception codes and message lengths. They omit raw frames, register values and installation identifiers. The diagnostic report itself can contain site data, so review it before sharing.
+
+### Modbus frame logging
+
+Pass `--log-modbus-frames` to `serve` or `observe-gx` and set `RUST_LOG=info,modbus_frames=trace` to record complete Modbus TCP ADUs on stderr. The flag is required even with `RUST_LOG=trace`. Each frame includes an endpoint label, the local and peer socket addresses, receive or transmit direction, a Unix timestamp in microseconds, the transaction and unit IDs, the function code, and the original bytes in hexadecimal. The bytes contain the register values as transmitted, including read replies and write requests.
+
+For the read-only GX client, add the same options to the observation command. This example uses a documentation-only address.
+
+```bash
+umask 077
+RUST_LOG=info,modbus_frames=trace RUST_LOG_STYLE=never \
+  cargo run --locked -p tibber-victron-ems-linux -- \
+  observe-gx --gx-address 192.0.2.10:502 --log-modbus-frames 2>gx-observation.log
+```
+
+A receive record represents a complete ADU recognized by the Modbus TCP stream decoder. A transmit record follows a successful socket write. Use a network capture when TCP packet boundaries, retransmissions or incomplete frames matter. Keep raw logs local and sanitize derived fixtures before sharing.
 
 ## Project decisions
 

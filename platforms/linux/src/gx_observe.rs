@@ -25,6 +25,7 @@ One read-only FC03 observation. HOST must be an IP address.
   --pv-inverter-unit UNIT    Configured AC PV inverter service
   --service KIND:INSTANCE    Connected inventory entry from GX Available services
                              KIND is system, multi, acsystem, battery or pvinverter
+  --log-modbus-frames        Include full Modbus ADUs at TRACE
   --help                     Show this help
 ";
 
@@ -36,6 +37,7 @@ pub(crate) struct Config {
     pub battery: Option<u8>,
     pub pv_inverter: Option<u8>,
     pub inventory: Vec<Service>,
+    pub log_modbus_frames: bool,
 }
 
 impl Config {
@@ -47,6 +49,7 @@ impl Config {
         let mut battery = None;
         let mut pv_inverter = None;
         let mut inventory = Vec::new();
+        let mut log_modbus_frames = false;
         let mut args = args.into_iter();
         while let Some(flag) = args.next() {
             if flag == "--help" || flag == "-h" {
@@ -97,6 +100,7 @@ impl Config {
                     }
                     inventory.push(service);
                 }
+                "--log-modbus-frames" => log_modbus_frames = true,
                 _ => return Err(invalid("unknown option; use --help")),
             }
         }
@@ -131,6 +135,7 @@ impl Config {
             battery: choose(Kind::Battery, battery)?,
             pv_inverter: choose(Kind::PvInverter, pv_inverter)?,
             inventory,
+            log_modbus_frames,
         }))
     }
 }
@@ -165,7 +170,11 @@ fn invalid(message: &str) -> io::Error {
 pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     info!("Starting read-only GX observation");
     let start = Instant::now();
-    let mut client = GxClient::new(config.endpoint, Duration::from_secs(2));
+    let mut client = GxClient::new(
+        config.endpoint,
+        Duration::from_secs(2),
+        config.log_modbus_frames,
+    );
     // Probe a known system field first. Abort before optional probes when no GX responds.
     let soc = client.read::<1>(config.system, 843).await?;
     println!(

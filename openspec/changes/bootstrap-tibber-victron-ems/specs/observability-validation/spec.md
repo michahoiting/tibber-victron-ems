@@ -24,6 +24,12 @@ The project SHALL support an operator-authorized capture of local Modbus traffic
 - **WHEN** an authorized capture contains an undocumented read or write
 - **THEN** the evidence can be linked to a register database entry without treating its semantics as proven
 
+#### Scenario: Opt-in Modbus frame logging
+
+- **WHEN** the operator enables full frame logging and its TRACE target on the Linux simulator or read-only GX observer
+- **THEN** each complete framed request and response includes its original bytes, endpoint, direction, timestamp and transaction metadata
+- **AND** ordinary diagnostics omit the frame bytes when full frame logging is disabled
+
 ### Requirement: Simulation isolation
 
 The Linux simulator SHALL model energy flows, telemetry faults and limits and SHALL have no physical-write route.
@@ -32,6 +38,12 @@ The Linux simulator SHALL model energy flows, telemetry faults and limits and SH
 
 - **WHEN** a test client sends a valid charging request
 - **THEN** the simulated battery changes state without any GX control writes
+
+#### Scenario: Opt-in network test endpoint
+
+- **WHEN** an operator explicitly configures an isolated S6-EH1P simulation address and a single Bridge peer address
+- **THEN** the Solis endpoint serves simulated telemetry only to that peer and the fake GX listener remains on loopback
+- **AND** other peers are disconnected before their Modbus requests are processed
 
 ### Requirement: Verification suite
 
