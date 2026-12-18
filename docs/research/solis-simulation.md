@@ -4,6 +4,38 @@ The endpoint is a loopback-only experiment for testing the gateway without a rea
 
 See [Bridge interoperability research](bridge-interoperability.md) for the provider scope, comparison of the two pinned references, and the synthetic session replay.
 
+## Simulator structure
+
+```mermaid
+flowchart TB
+    Client["Solis test client"]
+    Observer["Fake GX test client"]
+
+    subgraph Serve["Linux serve command"]
+        Solis["Solis Modbus TCP listener · port 1502"]
+        FakeGX["Read-only fake GX listener · port 1503"]
+        Registers["Solis register bank · identity and telemetry"]
+        Plant["Simulated plant · battery, PV, load, and grid"]
+        Storage["Test register storage"]
+        Controller["Dispatch lease and power controller"]
+        Watchdog["Independent watchdog"]
+
+        Solis <-->|Requests and replies| Registers
+        Plant -->|Synthetic measurements| Registers
+        Plant -->|Same synthetic measurements| FakeGX
+        Solis -->|test-registers writes| Storage
+        Solis -->|simulate-dispatch writes| Controller
+        Plant -->|Power and state-of-charge feedback| Controller
+        Controller -->|Grid target or release| Plant
+        Watchdog -->|Checks lease expiry| Controller
+    end
+
+    Client <-->|Modbus TCP| Solis
+    Observer <-->|Modbus TCP reads| FakeGX
+```
+
+By default, both listeners bind to loopback and serve measurements from the same simulated plant. The Solis register bank translates those measurements to the selected profile. Choose either `--test-registers` to store test writes or `--simulate-dispatch` to let valid fixture writes drive the plant. In dispatch mode, the watchdog checks the lease even when clients are idle.
+
 ## Input register policy
 
 | Address | Simulation value |
@@ -36,3 +68,5 @@ Run `cargo run -p tibber-victron-ems-linux -- serve --simulate-dispatch` to star
 For example, `[9, 0, 1200, 0x11]` requests +1200 W. A valid complete active write starts or refreshes a 15-second lease. Reads and rejected writes leave its deadline unchanged. The scheduler checks expiry with a monotonic clock every 100 ms independently of TCP traffic and advances the plant in one-second steps. When the scheduler falls behind, it skips missed steps. A gap over 10 seconds or a GX fault latches a failure for the rest of the simulator session.
 
 The fake GX serves a read-only subset of the pinned system registers on Unit ID 100. Read 842 for battery power, 820 for grid power and 843 for state of charge. The power controller uses feed-forward, bounded PI feedback and a 750 W/s limit on issued synthetic grid setpoints. A safety release can drop the battery target immediately. The plant models conversion loss, counts PV once, and clips battery power to dynamic charge, discharge and state-of-charge limits. PV-only dispatch reserves 50 W of measured surplus and suspends charging when feedback shows grid import during charging. These timings, codes and tuning values are specific to the fixture. Bridge interoperability and native GX control require their own verification.
+
+See the [virtual write and logging plan](virtual-modbus-writes.md) for the proposed compatibility test mode.
