@@ -2,6 +2,10 @@
 
 [Issue #27](https://github.com/michahoiting/tibber-victron-ems/issues/27) tracks implementation. The recorded Bridge onboarding session contained FC03 and FC04 reads. The existing Linux gateway uses a read-only GX client. The Modbus responder handles FC06 and FC16, which the default gateway rejects. The simulator has separate test-register and closed-loop dispatch modes.
 
+## Real Bridge test approval
+
+The operator approved testing with the installed Tibber Bridge, including pairing it through the operator's Tibber account. The test records Bridge Modbus traffic against the isolated virtual-write mode. The GX connection operates read-only. See the [provider scope](bridge-interoperability.md#provider-scope) for the applicable Tibber setup information.
+
 ## Write contract
 
 The proposed virtual-write mode is opt-in. It uses the existing bounded Solis TCP listener and peer filter. The gateway may continue to read live GX telemetry through the existing FC03 client.
@@ -39,4 +43,4 @@ Use the existing application log with bounded per-request output and opt-in deta
 2. Add the volatile, allowlisted bank and protected acknowledgement policy. Keep it independent of the existing simulation controller and the GX client. Test FC05, FC06, FC15 and FC16, including atomicity, unknown ranges and restart behavior.
 3. Add FC22 and FC23. Validate mask updates, overlapping readback, mixed writes and read failures before commit. Test fragmented and coalesced requests and malformed counts through the existing TCP framing.
 4. Run Linux loopback with a fake Bridge and fake GX. Assert the exact responses, journal outcomes, unchanged protected readbacks, and zero GX writes. Rerun the recorded onboarding reads and foundation checks.
-5. If authorized, capture an isolated real Bridge session and replay any FC05, FC06, FC15, FC16, FC22 or FC23 requests it actually sends. Record firmware and evidence before deciding whether a virtual address or field needs wider support. Leave physical dispatch and commissioning to their existing tasks.
+5. Capture the operator-approved isolated Bridge session and replay any FC05, FC06, FC15, FC16, FC22 or FC23 requests it actually sends. Record firmware and evidence before deciding whether a virtual address or field needs wider support. Leave physical dispatch and commissioning to their existing tasks.
