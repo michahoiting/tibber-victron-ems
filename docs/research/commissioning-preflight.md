@@ -4,7 +4,7 @@
 
 ## Installed equipment and logical topology
 
-The table records the initial hardware checks. The [daylight power balance](#daylight-power-balance) follows up on the SolarEdge power reading.
+The table records the initial hardware checks. See the [daylight power balance](#daylight-power-balance) and [yield cross-check](#solaredge-daily-yield-cross-check) for the SolarEdge follow-up.
 
 | Item | Evidence | Still to confirm |
 |---|---|---|
@@ -37,6 +37,14 @@ The VM-3P75CT measures net grid exchange. For the configured AC input-only load 
 The total difference was 6 W in this snapshot and at most 30 W across all six. This corroborates the SolarEdge power reading and the balance at this operating point. GX household load is derived from system measurements, so the comparison checks consistency between reported signals. Daily yield and independent CT orientation and phase label checks remain open.
 
 The direct reads used Unit 20 registers 1058–1063 for SolarEdge power, Unit 30 registers 2638–2643 for signed meter power, Unit 40 register 4506 for Multi RS AC input and Unit 100 registers 890–895, 902–907 and 850 for GX grid-side AC PV, household load and DC PV. A follow-up run with the updated `observe-gx --pv-inverter-unit 20` showed 150 W on L1 separately from the zero DC and tracker readings. All checks used Modbus FC03.
+
+## SolarEdge daily-yield cross-check
+
+**Interval energy corroborated. Calendar-day comparison pending.** On 18 December 2026, the SolarEdge L1 forward-energy register exposed through the Cerbo GX increased by **0.03 kWh (30 Wh)** between about 10:11 and 10:26 CET. The pinned Modbus mapping uses an unsigned 32-bit cumulative counter at Unit 20 registers 1046–1047, with 0.01 kWh per count. At the second read, the inverter service reported 152 W and the GX grid-side AC PV report showed 151 W. Both showed power on L1 only. The GX DC PV power and Multi RS daily yield returned zero at that check.
+
+The pinned PV inverter map provides forward-energy counters without a SolarEdge calendar-day yield register. The Multi RS daily-yield register covers its own PV trackers. The interval difference establishes that the GX-exposed SolarEdge counter advances while producing. A calendar-day comparison still needs an independently reported SolarEdge total and the GX-derived VRM solar yield over the same local calendar day. The available browser session reached the VRM sign-in page, so the historical value was unavailable. No authenticated SolarEdge daily total was available for this check.
+
+Compare the SolarEdge inverter's AC production with the matching VRM solar yield for a complete day in Europe/Amsterdam. Use the same generation scope in both views and record each report's displayed resolution. VRM derives its historical energy from data collected by the GX. SolarEdge's Periodic AC Energy report supports a selected date range for each inverter. All live device checks used FC03. [Pinned GX register map](../../vendor/victron/dbus_modbustcp/attributes.csv) · [Victron VRM dashboard](https://www.victronenergy.com/media/pg/VRM_Portal_manual/en/dashboard.html) · [SolarEdge Monitoring Platform reports](https://knowledge-center.solaredge.com/sites/kc/files/monitoring_portal_reports.pdf#page=2)
 
 ## Observed settings and approved site limits
 
@@ -93,7 +101,7 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 |---|---|---|
 | Device topology | Partial | Meter placement and phase coverage, Multi RS and SolarEdge on L1, SolarEdge downstream of the meter, and unused Multi RS AC-out and PV trackers confirmed by the operator. CT orientation and phase labels remain pending. |
 | Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version pending. |
-| Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge service is screenshot evidence and its live probe was unavailable. |
+| Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge wide power and forward-energy reads succeeded. Its position and legacy power reads returned exception 0x0A. |
 | BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Operator-approved power and SoC limits are recorded. Validity of the direct permission signals remains pending. |
 | Site envelope | Partial | Operator-approved battery power, SoC, battery export and 25 A per-phase net import and export limits at the VM-3P75CT are recorded. Installer confirmation of grid code and protection settings remains pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
@@ -102,7 +110,7 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 | Native fallback | Not run | Device-side timeout and recovery remain tests for supervised commissioning. |
 | Register provenance | Recorded | Pinned inputs and hashes recorded below. |
 | Capability record | Partial | Read access was observed for Multi RS and AC-system mode and candidate setpoint. Power response and release are commissioning evidence. |
-| Measurement validity | Blocked | Direct BMS permission bits and the validity of automated alarm reads remain unresolved. The GX alarm screen provides point-in-time corroboration. A near-idle sample showed signed battery power alongside an idle state and was flagged inconsistent. The daylight check corroborated SolarEdge production and the AC power balance. The daily-yield comparison remains pending. |
+| Measurement validity | Blocked | Direct BMS permission bits and the validity of automated alarm reads remain unresolved. The GX alarm screen provides point-in-time corroboration. A near-idle sample showed signed battery power alongside an idle state and was flagged inconsistent. The daylight check corroborated SolarEdge production and the AC power balance. The SolarEdge counter advanced 30 Wh during the follow-up. Same-day SolarEdge and VRM yield totals remain pending. |
 | Refresh contract | Mock only | Task 6.1a verifies refresh and response against mock GX. Native timing remains pending. |
 | Operator approval | Limits approved | Read-only checks were authorized. Supervised, bounded writes require separate explicit approval under task 6.3. |
 
@@ -114,4 +122,4 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 - Follow-up FC03 spans: AC system `(100, 4940, 1)` and `(100, 4942, 1)`, Multi RS `(40, 4522, 1)`, AC-system ESS mode `(100, 4921, 1)`, and JK-BMS `(225, 305, 1)`, `(225, 307, 2)`, `(225, 1297, 2)` and `(225, 1302, 4)`. Both AC Input 1 current-limit readings and the energy-meter setting returned 25.0 A. The check did not establish the metering boundary or the approved limit across all phases. No register writes or configuration changes occurred.
 - Permission cross-check FC03 spans: JK-BMS `(225, 256, 2)`, `(225, 261, 1)`, `(225, 305, 1)`, `(225, 307, 2)`, `(225, 1297, 2)`, `(225, 1302, 4)`, `(225, 320, 6)` and GX system `(100, 933, 2)` plus individual reads for 933 and 934. No writes or forced load changes occurred.
 - `bash scripts/check-foundation.sh` and `openspec validate bootstrap-tibber-victron-ems --strict` passed.
-- MRS-01 is partial because the SolarEdge position probe was unavailable. MRS-02 has cross-checks from the [17 December hardware observation](gx-observation.md#device-report-hardware-check) and the additional meter comparison. For MRS-03, the Multi RS has no DC PV wired on this site. The daylight check corroborates AC-coupled SolarEdge power. The daily-yield cross-check remains pending. MRS-17 reproduced ambiguous or inconsistent data and keeps the write gate closed. Active-control acceptance tests were outside this run.
+- MRS-01 is partial because the SolarEdge position probe was unavailable. MRS-02 has cross-checks from the [17 December hardware observation](gx-observation.md#device-report-hardware-check) and the additional meter comparison. For MRS-03, the Multi RS has no DC PV wired on this site. The daylight check corroborates AC-coupled SolarEdge power. The interval energy check corroborates an advancing SolarEdge counter. Same-day SolarEdge and VRM totals remain pending. MRS-17 reproduced ambiguous or inconsistent data and keeps the write gate closed. Active-control acceptance tests were outside this run.
