@@ -50,8 +50,12 @@ fn invalid(message: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
+pub(crate) fn load(path: &Path) -> io::Result<SiteLimits> {
+    SiteLimitsFile::parse(&fs::read(path)?)
+}
+
 pub fn validate(path: &Path) -> io::Result<()> {
-    let limits = SiteLimitsFile::parse(&fs::read(path)?)?;
+    let limits = load(path)?;
     println!(
         "site_limits=valid battery_charge_watts={} battery_discharge_watts={} min_soc_percent={} max_soc_percent={}",
         limits.max_charge_watts,

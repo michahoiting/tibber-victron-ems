@@ -52,6 +52,18 @@ pub struct Telemetry {
     pub grid_watts: Option<i32>,
     pub pv_watts: Option<u32>,
     pub load_watts: Option<u32>,
+    pub battery_voltage_centivolts: Option<u16>,
+    pub battery_soh_percent: Option<u16>,
+    pub lifetime_pv_kwh: Option<u32>,
+}
+
+/// Read-only settings exposed by the EH1P onboarding profile.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Eh1pReadback {
+    pub max_soc_percent: Option<StateOfCharge>,
+    pub min_soc_percent: Option<StateOfCharge>,
+    pub battery_capacity_ah: Option<u16>,
+    pub rated_apparent_power_10va: Option<u16>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,6 +89,7 @@ pub struct SimulationRegisters {
     now_seconds: u64,
     sample: Option<Telemetry>,
     dispatch: DispatchRegisters,
+    eh1p_readback: Option<Eh1pReadback>,
     stored_enable: bool,
     stored_target: Option<[u16; 2]>,
     last_read: Option<ReadDiagnostic>,
@@ -119,10 +132,19 @@ impl SimulationRegisters {
             now_seconds: 0,
             sample: None,
             dispatch,
+            eh1p_readback: None,
             stored_enable: false,
             stored_target: None,
             last_read: None,
         })
+    }
+
+    /// Enable onboarding responses for the single-phase candidate only.
+    pub fn with_eh1p_readback(mut self, readback: Eh1pReadback) -> Self {
+        if self.profile == Profile::SinglePhase {
+            self.eh1p_readback = Some(readback);
+        }
+        self
     }
 
     pub fn update_telemetry(&mut self, now_seconds: u64, sample: Option<Telemetry>) {
@@ -196,11 +218,67 @@ impl SimulationRegisters {
             // TestOnly changes only the local holding bank. It never advertises live dispatch.
             34502..=34504 => Ok(0),
             35000 => Ok(self.profile.code()),
+            _ => self.eh1p_input_word(address),
+        }
+    }
+
+    fn eh1p_input_word(&self, address: u16) -> Result<u16, Exception> {
+        let config = self.eh1p_readback.ok_or(Exception::IllegalAddress)?;
+        let unavailable = Exception::GatewayTargetUnavailable;
+        match address {
+            // Synthetic identity extensions and protocol metadata. The narrow
+            // identity read remains byte-compatible with the observed replies.
+            33000..=33003 | 33019 | 33021 | 33068..=33069 => Ok(0),
+            33029..=33030 => {
+                let kwh = self.fresh_telemetry()?.lifetime_pv_kwh.ok_or(unavailable)?;
+                Ok(encode_u32(kwh)[usize::from(address - 33029)])
+            }
+            // Reference placeholders for absent daily energy and operating flags.
+            33035 | 33121 => Ok(0),
+            33067 => Ok(config.rated_apparent_power_10va.unwrap_or(0)),
+            33135 => self
+                .fresh_telemetry()?
+                .battery_power
+                .map(|power| u16::from(power.is_discharging()))
+                .ok_or(unavailable),
+            33140 => self
+                .fresh_telemetry()?
+                .battery_soh_percent
+                .ok_or(unavailable),
+            33141 => self
+                .fresh_telemetry()?
+                .battery_voltage_centivolts
+                .ok_or(unavailable),
             _ => Err(Exception::IllegalAddress),
         }
     }
 
     fn holding_word(&self, address: u16) -> Result<u16, Exception> {
+        if let Some(config) = self.eh1p_readback {
+            match address {
+                43010 => {
+                    return Ok(config
+                        .max_soc_percent
+                        .map_or(0, |soc| u16::from(soc.percent())));
+                }
+                43011 => {
+                    return Ok(config
+                        .min_soc_percent
+                        .map_or(0, |soc| u16::from(soc.percent())));
+                }
+                43019 => return Ok(config.battery_capacity_ah.unwrap_or(0)),
+                43384 => return Ok(1), // Single-phase emulated inverter.
+                // Match the reference fallback only inside the observed spans.
+                // These words expose no settings or actuator capabilities.
+                43012..=43018
+                | 43020..=43024
+                | 43052..=43074
+                | 43110..=43118
+                | 43140
+                | 43483..=43488 => return Ok(0),
+                _ => {}
+            }
+        }
         if self.dispatch != DispatchRegisters::TestOnly {
             return Err(Exception::IllegalAddress);
         }

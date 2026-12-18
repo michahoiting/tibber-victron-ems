@@ -109,6 +109,9 @@ impl Simulation {
             grid_watts: Some(sample.grid_watts),
             pv_watts: Some(u32::from(sample.pv_watts)),
             load_watts: Some(u32::from(sample.load_watts)),
+            battery_voltage_centivolts: None,
+            battery_soh_percent: None,
+            lifetime_pv_kwh: None,
         });
         self.solis.update_telemetry(sample.sample_second, telemetry);
         if let Some(dispatch) = self.dispatch.as_mut() {
