@@ -20,6 +20,13 @@ The live server SHALL expose the Solis S6 profile verified for the target Tibber
 - **WHEN** the verified Bridge profile requires a production energy field
 - **THEN** the gateway supplies it with the verified source, units and period or reports it unavailable
 
+#### Scenario: Observed EH1P onboarding reads
+
+- **WHEN** the Linux gateway receives the recorded EH1P identification and holding-register read spans
+- **THEN** it returns complete bounded readback blocks with the space-separated, zero-padded ASCII identity `Solis S6-EH1P linux-gateway`
+- **AND** synthetic metadata and unavailable settings use only the explicit reference defaults within those spans
+- **AND** the observation mode rejects writes and reports no dispatch capability
+
 ### Requirement: Telemetry register mapping
 
 The server SHALL encode validated telemetry using a versioned register map with explicit units, signedness, scaling and validity rules.

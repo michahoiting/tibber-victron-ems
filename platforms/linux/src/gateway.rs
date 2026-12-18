@@ -2,25 +2,27 @@ use crate::{
     gx_client::{GxClient, GxError},
     gx_observe::{unit_number, validate_endpoint},
     server::{Endpoint, serve_endpoint},
+    site_limits,
 };
 use log::{info, warn};
 use std::{
     io,
     net::{Ipv4Addr, SocketAddr},
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tibber_victron_ems_adapter_victron::{
     ReadError,
     telemetry::{
-        Block, Quality, Sample, ac_pv_inverter_watts, system_ac, system_ac_wide, system_battery,
-        system_dc_pv_watts,
+        Block, Quality, Sample, ac_pv_inverter_watts, ac_pv_lifetime_centi_kwh, battery_soh,
+        system_ac, system_ac_wide, system_battery, system_dc_pv_watts,
     },
 };
 use tibber_victron_ems_application::SiteConfig;
 use tibber_victron_ems_protocol_modbus::{Adu, respond};
 use tibber_victron_ems_protocol_solis::{
-    DispatchRegisters, Profile, SimulationRegisters, Telemetry,
+    DispatchRegisters, Eh1pReadback, Profile, SimulationRegisters, Telemetry,
 };
 use tibber_victron_ems_simulator::GxFault;
 use tokio::{
@@ -38,6 +40,11 @@ S6-EH1P telemetry backed by read-only GX Modbus TCP
   --solis-port PORT          Solis port (default 1502)
   --system-unit UNIT         GX system service (default 100)
   --pv-inverter-unit UNIT    AC PV inverter service (omit for a DC-only site)
+  --battery-unit UNIT        BMS service for reported battery SoH
+  --ac-pv-only               Enable lifetime energy from the sole AC PV inverter
+  --site-limits FILE         Read the configured SoC limits for EH1P readback
+  --battery-capacity-ah AH   Configured nominal battery capacity for readback
+  --rated-apparent-power-va VA  Emulated inverter rating in multiples of 10 VA
   --log-modbus-frames        Include full Modbus ADUs at TRACE
   --help                     Show this help
 ";
@@ -53,6 +60,9 @@ pub(crate) struct Config {
     pub peer: Option<Ipv4Addr>,
     pub system: u8,
     pub pv_inverter: Option<u8>,
+    pub battery: Option<u8>,
+    pub ac_pv_only: bool,
+    pub readback: Eh1pReadback,
     pub log_modbus_frames: bool,
 }
 
@@ -65,6 +75,9 @@ impl Config {
         let mut peer: Option<Ipv4Addr> = None;
         let mut system = 100;
         let mut pv_inverter = None;
+        let mut battery = None;
+        let mut ac_pv_only = false;
+        let mut readback = Eh1pReadback::default();
         let mut log_modbus_frames = false;
         while let Some(flag) = args.next() {
             let mut value = || {
@@ -99,6 +112,37 @@ impl Config {
                 }
                 "--system-unit" => system = unit_number(&value()?)?,
                 "--pv-inverter-unit" => pv_inverter = Some(unit_number(&value()?)?),
+                "--battery-unit" => battery = Some(unit_number(&value()?)?),
+                "--ac-pv-only" => ac_pv_only = true,
+                "--site-limits" => {
+                    let file = value()?;
+                    let limits = site_limits::load(Path::new(&file))?;
+                    readback.max_soc_percent = Some(limits.max_charge_percent);
+                    readback.min_soc_percent = Some(limits.min_charge_percent);
+                }
+                "--battery-capacity-ah" => {
+                    let capacity: u16 = value()?
+                        .parse()
+                        .map_err(|_| invalid("invalid battery capacity"))?;
+                    if capacity == 0 {
+                        return Err(invalid("battery capacity must be positive"));
+                    }
+                    readback.battery_capacity_ah = Some(capacity);
+                }
+                "--rated-apparent-power-va" => {
+                    let va: u32 = value()?
+                        .parse()
+                        .map_err(|_| invalid("invalid inverter rating"))?;
+                    if va == 0 || !va.is_multiple_of(10) {
+                        return Err(invalid(
+                            "inverter rating must be a positive multiple of 10 VA",
+                        ));
+                    }
+                    readback.rated_apparent_power_10va = Some(
+                        u16::try_from(va / 10)
+                            .map_err(|_| invalid("inverter rating is out of range"))?,
+                    );
+                }
                 "--log-modbus-frames" => log_modbus_frames = true,
                 _ => return Err(invalid("unknown gateway option; use gateway --help")),
             }
@@ -117,6 +161,12 @@ impl Config {
                 "system and AC PV inverter require distinct Unit IDs",
             ));
         }
+        if ac_pv_only && pv_inverter.is_none() {
+            return Err(invalid("--ac-pv-only requires --pv-inverter-unit"));
+        }
+        if battery == Some(system) || battery.is_some() && battery == pv_inverter {
+            return Err(invalid("battery service requires a distinct Unit ID"));
+        }
         Ok(Some(Self {
             gx,
             bind,
@@ -124,6 +174,9 @@ impl Config {
             peer,
             system,
             pv_inverter,
+            battery,
+            ac_pv_only,
+            readback,
             log_modbus_frames,
         }))
     }
@@ -139,7 +192,7 @@ struct GatewayRegisters {
 }
 
 impl GatewayRegisters {
-    fn new() -> Self {
+    fn new(readback: Eh1pReadback) -> Self {
         Self {
             solis: SimulationRegisters::new(
                 Profile::SinglePhase,
@@ -148,7 +201,8 @@ impl GatewayRegisters {
                 MAX_AGE_SECONDS,
                 DispatchRegisters::Hidden,
             )
-            .expect("fixed S6-EH1P identity and register configuration"),
+            .expect("fixed S6-EH1P identity and register configuration")
+            .with_eh1p_readback(readback),
             latest: None,
         }
     }
@@ -184,7 +238,7 @@ async fn run_bound(config: Config, listener: TcpListener) -> io::Result<()> {
         gate.permits_physical_write()
     );
     let start = Instant::now();
-    let bank = Arc::new(Mutex::new(GatewayRegisters::new()));
+    let bank = Arc::new(Mutex::new(GatewayRegisters::new(config.readback)));
     tokio::try_join!(
         serve_endpoint(
             listener,
@@ -276,6 +330,22 @@ async fn read_telemetry(
     } else {
         dc
     };
+    let battery_soh_percent = if let Some(unit) = config.battery {
+        let words = client.read::<1>(unit, 304).await.ok();
+        observed(battery_soh(&Block::new(304, words, sampled_ms)))
+    } else {
+        None
+    };
+    let lifetime_pv_kwh = if let Some(unit) = config.pv_inverter.filter(|_| config.ac_pv_only) {
+        client
+            .read::<6>(unit, 1046)
+            .await
+            .ok()
+            .and_then(ac_pv_lifetime_centi_kwh)
+            .and_then(|energy| u32::try_from(energy / 100).ok())
+    } else {
+        None
+    };
     Ok(Telemetry {
         observed_second: sampled.as_secs(),
         soc: observed(battery.soc),
@@ -284,6 +354,10 @@ async fn read_telemetry(
             .and_then(|watts| i32::try_from(watts).ok()),
         pv_watts,
         load_watts: raw_power(ac.total_load_watts()).and_then(|watts| u32::try_from(watts).ok()),
+        battery_voltage_centivolts: observed(battery.voltage_mv)
+            .and_then(|mv| u16::try_from(mv / 10).ok()),
+        battery_soh_percent,
+        lifetime_pv_kwh,
     })
 }
 

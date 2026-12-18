@@ -32,6 +32,9 @@ fn config(gx: SocketAddr) -> Config {
         peer: None,
         system: 100,
         pv_inverter: Some(20),
+        battery: None,
+        ac_pv_only: false,
+        readback: Eh1pReadback::default(),
         log_modbus_frames: false,
     }
 }
@@ -112,6 +115,8 @@ impl Registers for FixtureGx {
                 words.copy_from_slice(&[load[0], load[1], 0, 0, 0, 0, grid[0], grid[1], 0, 0, 0, 0])
             }
             (100, 850, 1) => words[0] = 50,
+            (225, 304, 1) => words[0] = 965,
+            (20, 1046, 6) => words.copy_from_slice(&[0x12, 0x3456, 0, 100, 0, 0]),
             (20, 1058, 6) => words.copy_from_slice(&[0, 100, 0, 0, 0, 0]),
             (40, 4609, 3) => words.copy_from_slice(&[self.mode, target[0], target[1]]),
             _ => return Err(Exception::IllegalAddress),
@@ -187,6 +192,119 @@ fn gateway_configuration_requires_an_explicit_peer_for_lan_listening() {
 }
 
 #[tokio::test]
+async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
+    let (gx, fixture, gx_server) = fake_gx().await;
+    let listener = loopback().await;
+    let solis = listener.local_addr().unwrap();
+    let mut config = config(gx);
+    config.battery = Some(225);
+    config.ac_pv_only = true;
+    config.readback = Eh1pReadback {
+        min_soc_percent: StateOfCharge::from_percent(10),
+        max_soc_percent: StateOfCharge::from_percent(100),
+        rated_apparent_power_10va: Some(600),
+        battery_capacity_ah: Some(314),
+    };
+    let server = tokio::spawn(run_bound(config, listener));
+    let mut identification = TcpStream::connect(solis).await.unwrap();
+    let model = bridge_exchange(&mut identification, adu(1, 1, &[4, 0x88, 0xb8, 0, 1])).await;
+    assert_eq!(model.pdu(), [4, 2, 7, 238]);
+    let identity = bridge_exchange(&mut identification, adu(1, 2, &[4, 0x80, 0xec, 0, 15])).await;
+    assert_eq!(&identity.pdu()[..2], &[4, 30]);
+    let text = b"Solis S6-EH1P linux-gateway";
+    let mut padded = [0; 32];
+    padded[..text.len()].copy_from_slice(text);
+    assert_eq!(&identity.pdu()[2..], &padded[..30]);
+    drop(identification);
+
+    let mut bridge = TcpStream::connect(solis).await.unwrap();
+    let requests = [
+        (4, 33000_u16, 20_u8),
+        (4, 33067, 3),
+        (4, 34502, 2),
+        (4, 35000, 1),
+        (3, 43010, 15),
+        (3, 43052, 23),
+        (3, 43110, 9),
+        (3, 43140, 1),
+        (3, 43384, 1),
+        (3, 43483, 6),
+    ];
+    for (index, (function, address, count)) in requests.into_iter().enumerate() {
+        let [hi, lo] = address.to_be_bytes();
+        let request = adu(1, index as u16 + 1, &[function, hi, lo, 0, count]);
+        let id = request.identity();
+        let response = bridge_exchange(&mut bridge, request).await;
+        assert_eq!(response.identity(), id);
+        let pdu = response.pdu();
+        assert_eq!(&pdu[..2], &[function, count * 2], "address {address}");
+        assert_eq!(pdu.len(), 2 + usize::from(count) * 2);
+        let words = pdu[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_be_bytes)
+            .collect::<Vec<_>>();
+        match address {
+            33000 => {
+                assert_eq!(&words[..4], &[0, 0x0F, 0x4F, 0]);
+                assert_eq!(&pdu[10..42], &padded);
+            }
+            33067 => assert_eq!(words, [600, 0, 0x03]),
+            35000 => assert_eq!(words, [2030]),
+            43010 => {
+                assert_eq!(&words[..2], &[100, 10]);
+                assert_eq!(words[9], 314);
+                assert!(
+                    words[2..9]
+                        .iter()
+                        .chain(&words[10..])
+                        .all(|word| *word == 0)
+                );
+            }
+            43384 => assert_eq!(words, [1]),
+            _ => assert!(words.iter().all(|word| *word == 0)),
+        }
+    }
+
+    wait_for_soc(&mut bridge, &[4, 2, 0, 63]).await;
+    for (address, count, expected) in [
+        (33021, 1, vec![4, 2, 0, 0xA2]),
+        (33029, 2, vec![4, 4, 0, 0, 46, 155]),
+        (33035, 1, vec![4, 2, 0, 0]),
+        (33121, 1, vec![4, 2, 0, 0]),
+        (33135, 1, vec![4, 2, 0, 1]),
+        (33140, 2, vec![4, 4, 0, 97, 0x14, 0x50]),
+        (33020, 1, vec![0x84, 2]),
+    ] {
+        assert_eq!(
+            bridge_exchange(&mut bridge, read(address, count))
+                .await
+                .pdu(),
+            expected,
+            "address {address}"
+        );
+    }
+    assert_eq!(
+        bridge_exchange(&mut bridge, adu(1, 90, &[6, 0xa8, 0x02, 0, 1]))
+            .await
+            .pdu(),
+        [0x86, 2]
+    );
+    assert!(
+        fixture
+            .lock()
+            .unwrap()
+            .transactions
+            .iter()
+            .all(|function| *function == 3)
+    );
+    server.abort();
+    gx_server.abort();
+}
+
+#[tokio::test]
 async fn gateway_serves_gx_telemetry_and_rejects_writes_at_startup() {
     let (gx, fixture, gx_server) = fake_gx().await;
     let listener = loopback().await;
@@ -222,6 +340,12 @@ async fn gateway_serves_gx_telemetry_and_rejects_writes_at_startup() {
         bridge_exchange(&mut bridge, read(33057, 2)).await.pdu(),
         [4, 4, 0, 0, 0, 150]
     );
+    for address in [33029, 33140] {
+        assert_eq!(
+            bridge_exchange(&mut bridge, read(address, 1)).await.pdu(),
+            [0x84, 0x0b]
+        );
+    }
     fixture.lock().unwrap().fail_reads = true;
     wait_for_soc(&mut bridge, &[0x84, 0x0b]).await;
     {
@@ -249,7 +373,7 @@ async fn wait_for_soc(bridge: &mut TcpStream, expected: &[u8]) {
 
 #[test]
 fn stale_and_uninitialized_data_are_unavailable() {
-    let mut gateway = GatewayRegisters::new();
+    let mut gateway = GatewayRegisters::new(Eh1pReadback::default());
     assert_eq!(gateway.respond(&read(33139, 1), 0).pdu(), [0x84, 0x0b]);
     gateway.latest = Some(Telemetry {
         observed_second: 2,
@@ -258,6 +382,9 @@ fn stale_and_uninitialized_data_are_unavailable() {
         grid_watts: None,
         pv_watts: None,
         load_watts: None,
+        battery_voltage_centivolts: None,
+        battery_soh_percent: None,
+        lifetime_pv_kwh: None,
     });
     assert_eq!(gateway.respond(&read(33139, 1), 12).pdu(), [4, 2, 0, 63]);
     assert_eq!(gateway.respond(&read(33139, 1), 13).pdu(), [0x84, 0x0b]);
@@ -418,7 +545,7 @@ async fn lab_dispatch_tracks_native_gx_readback_and_releases_when_bridge_is_sile
     let solis_listener = loopback().await;
     let solis = solis_listener.local_addr().unwrap();
     let lab = Arc::new(Mutex::new(LabRegisters {
-        gateway: GatewayRegisters::new(),
+        gateway: GatewayRegisters::new(Eh1pReadback::default()),
         dispatch: SyntheticDispatch::new(
             SyntheticProfile {
                 word_order: WordOrder::HighWordFirst,

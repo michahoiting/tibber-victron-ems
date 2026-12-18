@@ -78,6 +78,14 @@ cargo run --locked -p tibber-victron-ems-linux -- \
 
 For an approved LAN test, set `--solis-bind` to the Linux host's private IPv4 address and `--bridge-peer` to the one permitted Bridge IPv4 address. The default Solis port is 1502. Use `--solis-port` to select another port. The Solis profile and device-control behavior still require verification with the installed Bridge and Multi RS.
 
+### EH1P onboarding register values
+
+The gateway answers the complete FC03 and FC04 blocks observed during Bridge onboarding. The model code is 2030. The narrow and full identity reads return the ASCII text `Solis S6-EH1P linux-gateway` padded with zero bytes through the requested final identity register. Missing metadata and reserved words in those blocks use bounded reference-compatible defaults. The synthetic DSP and HMI firmware words match the initialized values in the [pinned Node-RED flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/victron-solis-modbus.json). The regulatory word uses a zero placeholder. Unrecognized addresses outside the supported ranges still return an exception.
+
+Use `--site-limits FILE` to report the configured SoC limits, `--battery-capacity-ah AH` to report the nominal battery capacity, and `--rated-apparent-power-va VA` to report the emulated inverter rating in multiples of 10 VA. These fields default to zero when unset. Their values are readbacks. Dispatch capability stays disabled and writes to the holding bank are rejected.
+
+Battery voltage uses the GX system reading. Configure `--battery-unit UNIT` to expose measured BMS SoH. Use `--ac-pv-only` with `--pv-inverter-unit UNIT` when the selected inverter is the only PV source and its lifetime production counter represents the entire installation. Unknown or stale measurements return `0x0B`. The daily yield and operating status fields use explicit zero placeholders matching the reference's unavailable defaults.
+
 ## Mock Multi RS control
 
 Task 6.1 implements the candidate actuator behind the adapter's opt-in `mock-actuator` feature. Run its in-process GX tests with `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator`. See the [mock transaction sequence and verification limits](docs/research/victron-upstream.md#task-61-mock-actuator).

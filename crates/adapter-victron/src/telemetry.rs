@@ -210,6 +210,28 @@ pub fn system_ac_wide(block: &Block<12>) -> AcTelemetry {
     }
 }
 
+/// Lifetime AC production from the three phase counters, in hundredths of a kWh.
+pub fn ac_pv_lifetime_centi_kwh(words: [u16; 6]) -> Option<u64> {
+    use tibber_victron_ems_protocol_modbus::words::decode_u32;
+    words
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .try_fold(0_u64, |sum, pair| {
+            let count = decode_u32(*pair);
+            (count != u32::MAX).then_some(sum + u64::from(count))
+        })
+}
+
+/// State of health in whole percent, limited to the reported physical range.
+pub fn battery_soh(block: &Block<1>) -> Sample<u16> {
+    block.sample::<u16, _>(Kind::Battery, 304, |percent| {
+        (0.0..=100.0)
+            .contains(&percent)
+            .then_some((percent + 0.5) as u16)
+    })
+}
+
 /// Per-phase AC power from the selected PV inverter service, in L1–L3 order.
 pub fn ac_pv_inverter_watts(block: &Block<6>) -> [Sample<u32>; 3] {
     [1058, 1060, 1062].map(|address| {

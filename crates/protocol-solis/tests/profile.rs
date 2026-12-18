@@ -17,6 +17,9 @@ fn sample() -> Telemetry {
         grid_watts: Some(800),
         pv_watts: Some(2000),
         load_watts: Some(300),
+        battery_voltage_centivolts: None,
+        battery_soh_percent: None,
+        lifetime_pv_kwh: None,
     }
 }
 
