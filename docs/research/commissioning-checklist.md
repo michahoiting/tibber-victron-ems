@@ -19,6 +19,8 @@ Complete with the actual installation owner and qualified installer as applicabl
 | Refresh contract | Measured unchanged-setpoint refresh and independent native fallback; PowerGuard timeout not substituted | Not verified |
 | Operator approval | Explicit approval for supervised, bounded test | Not verified |
 
+See the [task 6.2 preflight record](commissioning-preflight.md) for the installation evidence and outstanding approvals.
+
 ## Test record (repeat for Linux and ESP32-C6)
 
 Record date, firmware, config hash, tester, platform, expected behavior, observed values, logs and pass/fail for each case. Start from simulator and read-only observation. Live tests require all applicable preflight approvals and verified limits, with immediate stop/release available.
