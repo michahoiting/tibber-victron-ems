@@ -211,6 +211,10 @@ async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
     assert_eq!(model.pdu(), [4, 2, 7, 238]);
     let identity = bridge_exchange(&mut identification, adu(1, 2, &[4, 0x80, 0xec, 0, 15])).await;
     assert_eq!(&identity.pdu()[..2], &[4, 30]);
+    let text = b"Solis S6-EH1P linux-gateway";
+    let mut padded = [0; 32];
+    padded[..text.len()].copy_from_slice(text);
+    assert_eq!(&identity.pdu()[2..], &padded[..30]);
     drop(identification);
 
     let mut bridge = TcpStream::connect(solis).await.unwrap();
@@ -244,8 +248,7 @@ async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
             .collect::<Vec<_>>();
         match address {
             33000 => {
-                assert_eq!(&pdu[10..40], &identity.pdu()[2..]);
-                assert_eq!(words[19], 0);
+                assert_eq!(&pdu[10..42], &padded);
             }
             33067 => assert_eq!(words, [600, 0, 0]),
             35000 => assert_eq!(words, [2030]),

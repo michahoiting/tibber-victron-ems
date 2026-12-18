@@ -142,6 +142,7 @@ impl SimulationRegisters {
     /// Enable onboarding responses for the single-phase candidate only.
     pub fn with_eh1p_readback(mut self, readback: Eh1pReadback) -> Self {
         if self.profile == Profile::SinglePhase {
+            self.identity[self.profile.model().len()] = b' ';
             self.eh1p_readback = Some(readback);
         }
         self
@@ -226,8 +227,7 @@ impl SimulationRegisters {
         let config = self.eh1p_readback.ok_or(Exception::IllegalAddress)?;
         let unavailable = Exception::GatewayTargetUnavailable;
         match address {
-            // Synthetic identity extensions and protocol metadata. The narrow
-            // identity read remains byte-compatible with the observed replies.
+            // Synthetic identity extensions and protocol metadata.
             33000..=33003 | 33019 | 33021 | 33068..=33069 => Ok(0),
             33029..=33030 => {
                 let kwh = self.fresh_telemetry()?.lifetime_pv_kwh.ok_or(unavailable)?;

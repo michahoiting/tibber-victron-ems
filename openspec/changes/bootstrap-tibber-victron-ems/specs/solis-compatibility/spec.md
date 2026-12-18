@@ -23,7 +23,7 @@ The live server SHALL expose the Solis S6 profile verified for the target Tibber
 #### Scenario: Observed EH1P onboarding reads
 
 - **WHEN** the Linux gateway receives the recorded EH1P identification and holding-register read spans
-- **THEN** it preserves the narrow identity reply and returns complete bounded readback blocks
+- **THEN** it returns complete bounded readback blocks with the space-separated, zero-padded ASCII identity `Solis S6-EH1P linux-gateway`
 - **AND** synthetic metadata and unavailable settings use only the explicit reference defaults within those spans
 - **AND** the observation mode rejects writes and reports no dispatch capability
 

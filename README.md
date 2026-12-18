@@ -80,7 +80,7 @@ For an approved LAN test, set `--solis-bind` to the Linux host's private IPv4 ad
 
 ### EH1P onboarding register values
 
-The gateway answers the complete FC03 and FC04 blocks observed during Bridge onboarding. The original model and narrow identity replies are preserved. Missing metadata and reserved words in those blocks use bounded reference-compatible defaults. The default firmware and regulatory fields are synthetic zero placeholders. Unrecognized addresses outside the supported ranges still return an exception.
+The gateway answers the complete FC03 and FC04 blocks observed during Bridge onboarding. The model code is 2030. The narrow and full identity reads return the ASCII text `Solis S6-EH1P linux-gateway` padded with zero bytes through the requested final identity register. Missing metadata and reserved words in those blocks use bounded reference-compatible defaults. The default firmware and regulatory fields are synthetic zero placeholders. Unrecognized addresses outside the supported ranges still return an exception.
 
 Use `--site-limits FILE` to report the configured SoC limits, `--battery-capacity-ah AH` to report the nominal battery capacity, and `--rated-apparent-power-va VA` to report the emulated inverter rating in multiples of 10 VA. These fields default to zero when unset. Their values are readbacks. Dispatch capability stays disabled and writes to the holding bank are rejected.
 
