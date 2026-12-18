@@ -82,7 +82,7 @@ Shared Voltage Sense and Shared Temperature Sense are enabled. The temperature s
 | Modules blocking charge or discharge | 0 and 0 | 0 and 0 at 1304–1305 |
 | Direct charge and discharge permission flags | Separate flags were absent from the supplied screens | 0 and 0 at 1297–1298, ambiguous |
 
-The nonzero CAN-bus limits and zero module blocking counts corroborate the observed operating state. A charge request is a separate BMS signal from the permission to charge. The dedicated permission flags and alarm zeros remain unverified. A direct JK-BMS status capture or a documented validity check for the installed BMS is still needed before the gateway relies on these signals. The read-only battery current limits, ESS minimum and VRM planning values are operating evidence. The gateway configuration records the operator-approved caps.
+The nonzero CAN-bus limits and zero module blocking counts corroborate the observed operating state. A charge request is a separate BMS signal from the permission to charge. The dedicated permission flags and alarm zeros remain unverified. The [direct JK-BMS app snapshot](#direct-jk-bms-app-and-gx-follow-up) corroborates local switch status. The gateway still needs a verifiable source for permissions and alarms before relying on them. The read-only battery current limits, ESS minimum and VRM planning values are operating evidence. The gateway configuration records the operator-approved caps.
 
 In the additional Remote Console screenshots, each displayed JK-BMS alarm is marked OK, including the charge and discharge overcurrent, temperature, internal fault and cell imbalance entries. This corroborates the displayed alarm state at that observation. The history page shows cumulative energy in both directions. The screens leave the individual charge and discharge permission bits and source freshness unverified.
 
@@ -97,6 +97,16 @@ Victron's pinned Modbus implementation returns zero for invalid D-Bus values. Th
 
 The gateway retains the ambiguous quality for the two zero bits. A different automated permission strategy would require separate evidence for the installed CAN-bus profile, including how each direction reports denial and how a missing or stale limit inhibits actuation.
 
+### Direct JK-BMS app and GX follow-up
+
+The operator's 18 December 2026 screenshots identify the battery controller as a **JK-PB2A16S20P**, hardware V19A, firmware V19.26 and app V5.12.0. The pack was configured for 16 LFP cells and 314 Ah. The CAN protocol selection was 004, labelled Victron in the app.
+
+At 13:52 CET, the app's live **Status** showed **Charge ON** and **Discharge ON**, 52.17 V, −0.60 A and 23% SoC. The signed current shows light discharge at the time of the capture. The two ON labels describe the BMS switches.
+
+At 13:54:55 CET, a separate read-only FC03 check on Unit 225 showed 52.19 V, −0.3 A and 23% SoC. CVL, CCL and DCL were 57.0 V, 125.6 A and 133.4 A. The service reported one module online, zero offline and zero modules blocking either direction. Registers 1297–1298 still returned 0/0, and the six alarm registers returned zero. At that snapshot the system service reported zero current and power and an Idle state. A subsequent `observe-gx` run showed −31 W and Discharging on the system service while the dedicated Unit 225 permission registers remained ambiguous zeros.
+
+The app screenshot and the FC03 checks were taken a few minutes apart. The screenshots in this set are from the JK app. A same-time comparison with GX alarm and battery status screens and verification of machine-readable permission, denial and stale-data behavior remain open. No settings were changed or Modbus writes performed.
+
 ## Preflight disposition
 
 | Checklist item | Status | Evidence or open requirement |
@@ -104,7 +114,7 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 | Device topology | Operator-confirmed | The operator confirmed meter placement, three-phase coverage, current transformer phase and input matching, current transformer mounting direction, and correct installation of the battery pack. The AC wiring of the Multi RS and SolarEdge is documented above. |
 | Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version pending. |
 | Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge wide power and forward-energy reads succeeded. Its position and legacy power reads returned exception 0x0A. |
-| BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Operator-approved power and SoC limits are recorded. Validity of the direct permission signals remains pending. |
+| BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Operator-approved power and SoC limits are recorded. The app showed both switches ON during the observed light discharge. Validity of the Modbus permission and alarm signals remains pending. |
 | Site envelope | Partial | Operator-approved battery power, SoC, battery export and 25 A per-phase net import and export limits at the VM-3P75CT are recorded. Installer confirmation of grid code and protection settings remains pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
 | Exclusive control | Blocked | The follow-up screen shows Dynamic ESS in Automatic mode. Verify exclusive ownership and the status of any other controller for the proposed commissioning window. |
