@@ -1,4 +1,14 @@
-//! Conversion and data quality for reviewed GX telemetry.
+//! Convert GX register words to measurements and assign data quality.
+//!
+//! A sample contains a value, a capture time and a quality. The caller can
+//! distinguish a missing reading from a zero. This distinction matters for
+//! power control and for battery management system (BMS) limits.
+//!
+//! # Example
+//!
+//! Read battery power and direction in the same block. When the GX reports
+//! negative watts and charging direction, mark the power as inconsistent.
+//! The caller can report it as unavailable instead of using it for control.
 
 use crate::service::Kind;
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
@@ -22,6 +32,7 @@ pub struct Sample<T> {
 }
 
 impl<T: Copy> Sample<T> {
+    /// Create a sample that carries its measured value and observation time.
     fn new(value: Option<T>, sampled_ms: u64, quality: Quality) -> Self {
         Self {
             value,
@@ -30,10 +41,13 @@ impl<T: Copy> Sample<T> {
         }
     }
 
+    /// Create a sample with no measured value. Keep the supplied capture time.
     pub fn missing(sampled_ms: u64) -> Self {
         Self::new(None, sampled_ms, Quality::Missing)
     }
 
+    /// Recheck the sample against the current time and the maximum age in milliseconds.
+    /// A future timestamp is invalid. An old sample with a value becomes stale.
     pub fn at(self, now_ms: u64, max_age_ms: u64) -> Self {
         let quality = match now_ms.checked_sub(self.sampled_ms) {
             None => Quality::Invalid,
@@ -43,6 +57,7 @@ impl<T: Copy> Sample<T> {
         Self { quality, ..self }
     }
 
+    /// Return the value only when the sample still has observed quality after the age check.
     pub(crate) fn observed(self, now_ms: u64, max_age_ms: u64) -> Option<T> {
         (self.at(now_ms, max_age_ms).quality == Quality::Observed)
             .then_some(self.value)
@@ -57,6 +72,7 @@ pub struct Block<const N: usize> {
 }
 
 impl<const N: usize> Block<N> {
+    /// Wrap a Modbus register block and its capture time. Use absent words for a failed read.
     pub const fn new(start: u16, words: Option<[u16; N]>, sampled_ms: u64) -> Self {
         Self {
             start,
@@ -65,6 +81,8 @@ impl<const N: usize> Block<N> {
         }
     }
 
+    /// Decode a value with the reviewed register type and scale. Return no value if the
+    /// requested address is out of the block, the read failed, or the type does not match.
     fn decode<T: Numeric>(&self, kind: Kind, address: u16) -> Option<f64> {
         let mapping = lookup(kind.name(), address)?;
         let offset = usize::from(address.checked_sub(self.start)?);
@@ -86,6 +104,7 @@ impl<const N: usize> Block<N> {
             .ok()
     }
 
+    /// Build a timestamped sample from the available reading.
     fn sample<T: Numeric, U: Copy>(
         &self,
         kind: Kind,
@@ -128,6 +147,14 @@ pub struct SystemBattery {
     pub direction: Sample<BatteryDirection>,
 }
 
+/// Decode voltage, power, state of charge, and direction from system registers 840–844.
+/// If signed power and direction disagree, mark the power as inconsistent.
+///
+/// # Example
+///
+/// Decode the full block so the direction and power come from the same read.
+/// A negative value paired with a charging direction gives inconsistent power.
+/// The state of charge can still be valid because it comes from a separate word.
 pub fn system_battery(block: &Block<5>) -> SystemBattery {
     let mut power = block.sample::<i16, _>(Kind::System, 842, |v| {
         Some(BatteryPower::from_watts(v as i32))
@@ -165,15 +192,19 @@ pub struct AcTelemetry {
 }
 
 impl AcTelemetry {
+    /// Add the load readings across the measured phases.
     pub fn total_load_watts(&self) -> Sample<i64> {
         sum_phases(self.load_watts)
     }
 
+    /// Add signed grid readings across the measured phases. Positive values mean import.
     pub fn total_grid_import_watts(&self) -> Sample<i64> {
         sum_phases(self.grid_import_watts)
     }
 }
 
+/// Add all three phase values. Preserve ambiguous-zero quality if any phase has it.
+/// Return an unavailable total as soon as a phase lacks a usable reading.
 fn sum_phases<T: Copy + Into<i64>>(phases: [Sample<T>; 3]) -> Sample<i64> {
     let sampled_ms = phases[0].sampled_ms;
     let mut total = 0;
@@ -192,6 +223,7 @@ fn sum_phases<T: Copy + Into<i64>>(phases: [Sample<T>; 3]) -> Sample<i64> {
     Sample::new(Some(total), sampled_ms, quality)
 }
 
+/// Read the phase values from the system service.
 pub fn system_ac(block: &Block<6>) -> AcTelemetry {
     AcTelemetry {
         load_watts: [817, 818, 819]
@@ -201,6 +233,7 @@ pub fn system_ac(block: &Block<6>) -> AcTelemetry {
     }
 }
 
+/// Read the wide phase values without truncating them to a single register.
 pub fn system_ac_wide(block: &Block<12>) -> AcTelemetry {
     AcTelemetry {
         load_watts: [902, 904, 906]
@@ -249,10 +282,12 @@ pub struct PvTelemetry {
     pub today_wh: Sample<u32>,
 }
 
+/// Read DC PV power from the GX system service.
 pub fn system_dc_pv_watts(block: &Block<1>) -> Sample<u16> {
     block.sample::<u16, _>(Kind::System, 850, |watts| Some(watts as u16))
 }
 
+/// Decode the system DC PV value and separate Multi RS PV measurements.
 pub fn pv(
     system: &Block<1>,
     multi: &Block<1>,
@@ -283,6 +318,7 @@ pub fn pv(
 }
 
 impl PvTelemetry {
+    /// Select the authoritative DC PV measurement for the available topology.
     pub fn authoritative_dc_watts(
         &self,
         multi_covers_system: bool,
@@ -310,6 +346,8 @@ pub enum DailyChange {
     Unavailable,
 }
 
+/// Compute the change between two energy counter observations when both can support the
+/// calculation.
 pub fn daily_change(previous: Sample<u32>, current: Sample<u32>) -> DailyChange {
     match (
         previous.quality,
@@ -342,6 +380,7 @@ pub struct BatteryMeasurements {
     pub soc_percent: Sample<f64>,
 }
 
+/// Read battery voltage, signed current, and the other available battery measurements.
 pub fn battery_measurements(
     voltage: &Block<1>,
     current: &Block<1>,
@@ -358,6 +397,8 @@ pub fn battery_measurements(
     }
 }
 
+/// Return a battery voltage only if it is positive and suitable for converting current to
+/// power.
 fn positive_voltage(volts: f64) -> Option<f64> {
     (volts > 0.0).then_some(volts)
 }
@@ -368,6 +409,7 @@ pub struct MultiAcL1 {
     pub output_watts: Sample<i32>,
 }
 
+/// Read the Multi RS input and output measurements for L1.
 pub fn multi_ac_l1(input: &Block<1>, output: &Block<1>) -> MultiAcL1 {
     MultiAcL1 {
         input_watts: input.sample::<i16, _>(Kind::Multi, 4506, |v| Some(v as i32)),
@@ -385,6 +427,7 @@ pub struct BmsTelemetry {
     pub alarms: [Sample<u8>; 6],
 }
 
+/// Read the battery management system data and preserve missing fields.
 pub fn bms(
     voltage: &Block<1>,
     limits: &Block<2>,
@@ -460,6 +503,8 @@ impl BmsTelemetry {
     }
 }
 
+/// Decode the phase count reported by the Multi service. Accept one to three phases.
+/// Other services return missing quality.
 pub fn phase_count(kind: Kind, block: &Block<1>) -> Sample<u8> {
     let address = match kind {
         Kind::Multi => 4524,
@@ -474,6 +519,7 @@ pub fn phase_count(kind: Kind, block: &Block<1>) -> Sample<u8> {
 mod tests {
     use super::*;
 
+    /// Check that AC PV power keeps its full width and retains missing data quality.
     #[test]
     fn ac_pv_phase_power_preserves_wide_words_and_missing_quality() {
         let block = Block::new(1058, Some([0, 147, 1, 2, 0, 0]), 8);
@@ -491,6 +537,8 @@ mod tests {
         );
     }
 
+    /// Check that failed reads remain unavailable and system power keeps its documented
+    /// signs.
     #[test]
     fn system_signs_and_quality_do_not_turn_failed_reads_into_zero() {
         let battery = system_battery(&Block::new(840, Some([525, 10, 1900, 77, 1]), 20));
@@ -535,6 +583,7 @@ mod tests {
         assert_eq!(wide.grid_import_watts[0].value, Some(-65_536));
     }
 
+    /// Check that device measurements preserve scale, sign, and separate missing values.
     #[test]
     fn device_measurements_keep_signed_scaled_and_independently_missing_values() {
         let battery = battery_measurements(
@@ -574,6 +623,7 @@ mod tests {
         );
     }
 
+    /// Check that tracker mode and daily yield remain separate from total system PV power.
     #[test]
     fn daily_yield_and_tracker_mode_stay_separate_from_system_total() {
         let data = pv(
@@ -608,6 +658,7 @@ mod tests {
         );
     }
 
+    /// Check the conservative ceiling for zero, unavailable, and disagreeing inputs.
     #[test]
     fn bms_ceiling_requires_corroboration_and_handles_zero_missing_or_disagreeing_sources() {
         let readings = |limits, permissions, alarms| {

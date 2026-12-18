@@ -1,4 +1,15 @@
-//! Grid-setpoint control with bounded feedback and explicit release decisions.
+//! Compute a bounded grid power target from battery intent and measurements.
+//!
+//! A setpoint is a target that a controller sends to an actuator. The
+//! controller estimates the grid power required for the request. It then
+//! uses measured battery power to correct the estimate within the site and
+//! equipment limits.
+//!
+//! # Example
+//!
+//! For 800 W of load and 300 W of solar production, the net load is 500 W.
+//! A request to charge at 200 W gives an initial grid estimate of 700 W
+//! before feedback, constraints and the rate limit apply.
 
 use crate::{GridLimits, SiteLimits, dispatch::GridCharging};
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
@@ -67,6 +78,8 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// Create a controller for a site with supported aggregate grid power limits.
+    /// Reject invalid tuning or unsupported limits before evaluating any setpoint.
     pub fn new(site: SiteLimits, tuning: Tuning) -> Option<Self> {
         let GridLimits::AggregatePower {
             max_import_watts,
@@ -98,7 +111,15 @@ impl Controller {
         self.last_issued = None;
     }
 
-    /// The caller supplies only verified feedback and immediately applies any returned setpoint.
+    /// Evaluate one target against verified feedback and the elapsed step time in milliseconds.
+    /// Apply a returned setpoint immediately. On error, the controller clears its
+    /// history and tells the caller to release control.
+    ///
+    /// # Example
+    ///
+    /// Supply grid power, load, and PV power from the same observation. If the
+    /// observation is now too old, the controller returns a release reason instead
+    /// of using old grid power to correct the next target.
     pub fn step(
         &mut self,
         target: Target,
@@ -112,6 +133,8 @@ impl Controller {
         result
     }
 
+    /// Calculate the requested power from site demand, feed-forward, and feedback
+    /// correction.
     fn calculate(
         &mut self,
         target: Target,
@@ -223,10 +246,12 @@ impl Controller {
 mod tests {
     use super::*;
 
+    /// Build a validated state of charge for a control test.
     fn soc(percent: u8) -> StateOfCharge {
         StateOfCharge::from_percent(percent).unwrap()
     }
 
+    /// Construct the default test site limits.
     fn site() -> SiteLimits {
         SiteLimits {
             max_charge_watts: 4000,
@@ -240,6 +265,7 @@ mod tests {
         }
     }
 
+    /// Construct repeatable tuning for the control tests.
     fn tuning() -> Tuning {
         Tuning {
             proportional_per_mille: 0,
@@ -253,6 +279,7 @@ mod tests {
         }
     }
 
+    /// Build a timestamped plant observation for the selected test values.
     fn sample() -> Feedback {
         Feedback {
             load_watts: 800,
@@ -272,6 +299,7 @@ mod tests {
         }
     }
 
+    /// Extract the power target from a test result expected to allow control.
     fn target(watts: i32) -> Target {
         Target {
             battery: BatteryPower::from_watts(watts),
@@ -279,6 +307,7 @@ mod tests {
         }
     }
 
+    /// Check that signed battery power feeds forward and that PV is counted once.
     #[test]
     fn feed_forward_uses_signed_battery_power_and_counts_pv_once() {
         for (battery, pv_watts, expected) in
@@ -300,6 +329,8 @@ mod tests {
         }
     }
 
+    /// Check that the integrator follows achieved slew and clears its correction when the
+    /// target changes.
     #[test]
     fn integrator_respects_actual_slew_and_resets_on_changed_target() {
         let mut controller = Controller::new(
@@ -348,6 +379,8 @@ mod tests {
         );
     }
 
+    /// Check both charge and discharge against the site, inverter, BMS, and state-of-charge
+    /// limits.
     #[test]
     fn verified_site_inverter_and_bms_limits_and_soc_bound_both_directions() {
         let limits = SiteLimits {
@@ -407,6 +440,7 @@ mod tests {
         );
     }
 
+    /// Check that bad, stale, or contradictory observations prevent dispatch.
     #[test]
     fn invalid_or_stale_feedback_and_wrong_signs_inhibit_dispatch() {
         let mut controller = Controller::new(site(), tuning()).unwrap();
@@ -436,6 +470,8 @@ mod tests {
         }
     }
 
+    /// Check that PV-only control protects the reserve and suspends charging if the site
+    /// imports power.
     #[test]
     fn pv_only_protects_reserve_and_releases_when_importing_while_charging() {
         let mut controller = Controller::new(site(), tuning()).unwrap();

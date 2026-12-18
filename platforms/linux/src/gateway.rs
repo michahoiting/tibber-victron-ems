@@ -1,3 +1,15 @@
+//! Run the Linux gateway in read-only observation mode.
+//!
+//! The gateway polls the Cerbo GX and serves selected values to the Bridge
+//! through a Solis-compatible listener. It keeps one current sample.
+//! For a LAN listener it checks the Bridge's source address.
+//!
+//! # Example
+//!
+//! Start the gateway while the GX is offline. The Solis listener can still
+//! answer model reads. It returns an unavailable-data exception for telemetry
+//! until a new GX poll succeeds.
+
 use crate::{
     gx_client::{GxClient, GxError},
     gx_observe::{unit_number, validate_endpoint},
@@ -67,6 +79,8 @@ pub(crate) struct Config {
 }
 
 impl Config {
+    /// Parse gateway options and validate the combination of listening, peer, and GX
+    /// settings.
     pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<Option<Self>> {
         let mut args = args.into_iter();
         let mut gx = None;
@@ -182,6 +196,7 @@ impl Config {
     }
 }
 
+/// Build an input error for an invalid gateway option.
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
@@ -192,6 +207,7 @@ struct GatewayRegisters {
 }
 
 impl GatewayRegisters {
+    /// Create an S6-EH1P register bank with the configured readback and no initial telemetry.
     fn new(readback: Eh1pReadback) -> Self {
         Self {
             solis: SimulationRegisters::new(
@@ -207,21 +223,26 @@ impl GatewayRegisters {
         }
     }
 
+    /// Give the register bank the latest observation and the current time in seconds.
+    /// The bank uses the time to check the observation age for each request.
     fn refresh(&mut self, now_seconds: u64) {
         self.solis.update_telemetry(now_seconds, self.latest);
     }
 
+    /// Process one Bridge frame using the current gateway state.
     fn respond(&mut self, request: &Adu, now_seconds: u64) -> Adu {
         self.refresh(now_seconds);
         respond(request, &mut self.solis)
     }
 }
 
+/// Start the configured gateway listener and the GX polling loop.
 pub(crate) async fn run(config: Config) -> io::Result<()> {
     let listener = TcpListener::bind((config.bind, config.port)).await?;
     run_bound(config, listener).await
 }
 
+/// Serve Bridge clients on the bound listener while a separate task polls the GX.
 async fn run_bound(config: Config, listener: TcpListener) -> io::Result<()> {
     let solis = listener.local_addr()?;
     let gate = SiteConfig {
@@ -260,6 +281,7 @@ async fn run_bound(config: Config, listener: TcpListener) -> io::Result<()> {
     Ok(())
 }
 
+/// Poll the GX for updated telemetry until the gateway stops.
 async fn poll_gx(
     config: &Config,
     start: Instant,
@@ -300,6 +322,8 @@ async fn poll_gx(
     }
 }
 
+/// Read one timestamped GX observation. Require system battery, AC, and DC PV data.
+/// Keep values from optional battery and PV units unavailable if their reads fail.
 async fn read_telemetry(
     client: &mut GxClient,
     config: &Config,
@@ -361,12 +385,14 @@ async fn read_telemetry(
     })
 }
 
+/// Return a value only when the sample has observed quality.
 fn observed<T: Copy>(sample: Sample<T>) -> Option<T> {
     sample.value.filter(|_| sample.quality == Quality::Observed)
 }
 
 // Phase and PV totals can contain raw zero contributions during normal operation.
 // These values are for read-only telemetry and never become control evidence here.
+/// Return observed power or an ambiguous zero for read-only telemetry.
 fn raw_power<T: Copy>(sample: Sample<T>) -> Option<T> {
     sample
         .value

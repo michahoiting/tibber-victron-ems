@@ -1,4 +1,15 @@
-//! Portable configuration and startup policy for the gateway.
+//! Validate gateway settings and manage write permission.
+//!
+//! The application defines policy that can run without Linux or a network.
+//! A write gate records whether the operator armed physical control.
+//! A separate actuator performs any approved operation.
+//!
+//! # Example
+//!
+//! Start with the configured site limits. The gate starts in observation mode.
+//! After a fault, confirm recovery and release before acknowledging the fault.
+//! The operator must then arm again before the actuator can write.
+
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod control;
@@ -54,6 +65,7 @@ pub struct SiteLimits {
 }
 
 impl SiteLimits {
+    /// Check that site limits are consistent and suitable for the supported control path.
     pub(crate) fn is_valid(self) -> bool {
         let grid_valid = match self.grid {
             GridLimits::AggregatePower {
@@ -90,6 +102,7 @@ pub struct SiteConfig {
 }
 
 impl Default for SiteConfig {
+    /// Return the default startup options with the physical-write gate closed.
     fn default() -> Self {
         Self {
             startup_mode: StartupMode::Observation,
@@ -116,6 +129,8 @@ pub enum ConfigError {
 }
 
 impl SiteConfig {
+    /// Validate the selected configuration and create an application state for its
+    /// operating mode.
     pub fn start(self) -> Result<PhysicalWriteGate, ConfigError> {
         if self
             .bridge_listen
@@ -165,6 +180,7 @@ impl SiteConfig {
     }
 }
 
+/// Check whether the configured endpoint is valid for this application.
 fn valid_endpoint(endpoint: SocketAddr) -> bool {
     let ip = match endpoint.ip() {
         IpAddr::V6(ip) => ip.to_ipv4_mapped().map_or(IpAddr::V6(ip), IpAddr::V4),
@@ -212,10 +228,12 @@ pub enum ControlFault {
 }
 
 impl PhysicalWriteGate {
+    /// Return the current operating mode.
     pub const fn mode(&self) -> OperatorMode {
         self.mode
     }
 
+    /// Arm the write gate only when the required mode, evidence, and ownership checks pass.
     pub fn arm(&mut self, evidence: ArmEvidence) -> Result<(), ArmError> {
         if !self.enabled_by_config {
             return Err(ArmError::NotEnabled);
@@ -247,6 +265,7 @@ impl PhysicalWriteGate {
         }
     }
 
+    /// Record a fault and close the physical-write gate.
     pub fn latch_fault(&mut self, fault: ControlFault) {
         if self.enabled_by_config {
             self.fault = Some(fault);
@@ -254,6 +273,7 @@ impl PhysicalWriteGate {
         }
     }
 
+    /// Return the fault that currently prevents arming, if there is one.
     pub const fn fault(&self) -> Option<ControlFault> {
         self.fault
     }
@@ -279,6 +299,7 @@ impl PhysicalWriteGate {
         self.site_limits
     }
 
+    /// Report whether this application state currently authorizes a physical write.
     pub const fn permits_physical_write(&self) -> bool {
         self.enabled_by_config && matches!(self.mode, OperatorMode::Armed)
     }
@@ -288,6 +309,7 @@ impl PhysicalWriteGate {
 mod tests {
     use super::*;
 
+    /// Build a site configuration with the operating limits used by the tests.
     fn configured_site() -> SiteConfig {
         SiteConfig {
             startup_mode: StartupMode::Observation,
@@ -308,6 +330,7 @@ mod tests {
         }
     }
 
+    /// Check that default startup and simulation leave the physical-write gate closed.
     #[test]
     fn default_and_simulation_start_with_closed_gate() {
         let config = SiteConfig::default();
@@ -324,6 +347,7 @@ mod tests {
         assert!(!simulation.permits_physical_write());
     }
 
+    /// Check that configuration alone cannot restore a previously armed session.
     #[test]
     fn configuration_cannot_restore_an_armed_session() {
         let previous_session = PhysicalWriteGate {
@@ -338,6 +362,7 @@ mod tests {
         assert!(!restarted.permits_physical_write());
     }
 
+    /// Check that physical writes need explicit, exclusive authorization after each fault.
     #[test]
     fn physical_writer_requires_explicit_exclusive_arm_after_every_fault() {
         let mut gate = configured_site().start().unwrap();
@@ -393,6 +418,7 @@ mod tests {
         assert_eq!(writes, 2);
     }
 
+    /// Check that startup rejects invalid endpoints and incompatible modes.
     #[test]
     fn rejects_invalid_endpoints_and_conflicts() {
         let config = configured_site();
@@ -415,6 +441,8 @@ mod tests {
         assert_eq!(conflict.start(), Err(ConfigError::ConflictingEndpoints));
     }
 
+    /// Check that observation keeps per-phase limits and unsupported control remains
+    /// unavailable.
     #[test]
     fn per_phase_limits_are_retained_in_observation_and_block_unsupported_control() {
         let config = configured_site();
@@ -441,6 +469,7 @@ mod tests {
         assert_eq!(config.start(), Err(ConfigError::UnsupportedPerPhaseControl));
     }
 
+    /// Check that arming needs all prerequisites and valid limits.
     #[test]
     fn requires_control_prerequisites_and_valid_limits() {
         let config = configured_site();

@@ -1,3 +1,15 @@
+//! Run a one-shot, read-only survey of GX devices.
+//!
+//! The observer selects unit IDs from explicit options or discovered service
+//! entries. It reads supported measurements and prints them with their data
+//! quality. A required read confirms that the GX responds.
+//!
+//! # Example
+//!
+//! Set the GX address and the battery unit ID. The observer reads the system
+//! state of charge first. If a later battery temperature read fails, the
+//! report marks that individual measurement as missing.
+
 use crate::gx_client::{GxClient, GxError};
 use log::{debug, info, warn};
 use std::io;
@@ -41,6 +53,7 @@ pub(crate) struct Config {
 }
 
 impl Config {
+    /// Parse observer options and validate the endpoint and selected unit identifiers.
     pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<Option<Self>> {
         let mut endpoint: Option<SocketAddr> = None;
         let mut system = None;
@@ -140,6 +153,7 @@ impl Config {
     }
 }
 
+/// Check that the observer has a valid GX socket address.
 pub(crate) fn validate_endpoint(endpoint: SocketAddr) -> io::Result<()> {
     let ip = match endpoint.ip() {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
@@ -157,16 +171,19 @@ pub(crate) fn validate_endpoint(endpoint: SocketAddr) -> io::Result<()> {
     Ok(())
 }
 
+/// Parse a unit identifier from its command-line representation.
 pub(crate) fn unit_number(value: &str) -> io::Result<u8> {
     value
         .parse()
         .map_err(|_| invalid("Unit ID must be between 0 and 255"))
 }
 
+/// Build a command-line input error for the observer.
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
+/// Read and report GX measurements through the observation client using only read requests.
 pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     info!("Starting read-only GX observation");
     let start = Instant::now();
@@ -277,6 +294,7 @@ pub async fn observe(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Read a register block and retain its availability for the report.
 async fn block<const N: usize>(
     client: &mut GxClient,
     unit: Option<u8>,
@@ -303,6 +321,7 @@ async fn block<const N: usize>(
     (Block::new(start, words, clock()), words)
 }
 
+/// Probe the selected Modbus units and report the measurements they expose.
 async fn probe(
     client: &mut GxClient,
     unit: Option<u8>,
@@ -341,6 +360,7 @@ async fn probe(
 mod tests {
     use super::*;
 
+    /// Check endpoint parsing and the conditions for reporting discovered device data.
     #[test]
     fn explicit_endpoint_and_discovered_identity_are_validated() {
         let parse = |tokens: &[&str]| Config::parse(tokens.iter().map(|s| String::from(*s)));

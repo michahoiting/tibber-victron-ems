@@ -1,3 +1,15 @@
+//! Validate requests and build replies for a Modbus register server.
+//!
+//! A register table groups words by purpose. Function 03 reads holding
+//! registers. Function 04 reads input registers. Functions 06 and 16
+//! write holding registers when the supplied bank permits the write.
+//!
+//! # Example
+//!
+//! A client asks to write two words with function 16. The server checks the
+//! byte count and address span first. If one byte is missing, it returns an
+//! exception before it calls the register bank.
+
 use crate::Adu;
 
 pub const MAX_READ_WORDS: usize = 125;
@@ -22,6 +34,7 @@ pub enum RegisterTable {
 /// Address spans are validated by the codec before reaching this interface.
 /// Implementations must reject invalid or protected writes without partial mutation.
 pub trait Registers {
+    /// Read the requested words in the selected register space into the response buffer.
     fn read_registers(
         &mut self,
         unit: u8,
@@ -30,9 +43,12 @@ pub trait Registers {
         words: &mut [u16],
     ) -> Result<(), Exception>;
 
+    /// Handle a complete holding-register write and return an exception when the bank
+    /// rejects it.
     fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception>;
 }
 
+/// Build a Modbus reply with the request identity and the operation result.
 pub fn respond(request: &Adu, registers: &mut impl Registers) -> Adu {
     let identity = request.identity();
     let mut reply = [0; 2 + 2 * MAX_READ_WORDS];
@@ -46,6 +62,8 @@ pub fn respond(request: &Adu, registers: &mut impl Registers) -> Adu {
     Adu::new(identity, &reply[..length]).expect("function replies fit in an ADU")
 }
 
+/// Validate the function and payload, then apply the supported read or write to the
+/// register bank.
 fn process(
     pdu: &[u8],
     unit: u8,
@@ -126,6 +144,8 @@ fn process(
     }
 }
 
+/// Check that the quantity meets the protocol limit and the register span fits the address
+/// space.
 fn validate_span(start: u16, count: u16, limit: usize) -> Result<usize, Exception> {
     if count == 0 || usize::from(count) > limit {
         return Err(Exception::IllegalValue);
@@ -144,6 +164,7 @@ mod tests {
     #[derive(Default)]
     struct Bank(u16, usize);
     impl Registers for Bank {
+        /// Read test values from the fixture bank.
         fn read_registers(
             &mut self,
             _: u8,
@@ -159,6 +180,7 @@ mod tests {
             Ok(())
         }
 
+        /// Record a test write in the fixture bank.
         fn write_registers(&mut self, _: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
             if usize::from(address) + words.len() > 123 {
                 return Err(Exception::IllegalAddress);
@@ -169,6 +191,7 @@ mod tests {
         }
     }
 
+    /// Build a request for the test transaction and payload.
     fn request(bank: &mut Bank, pdu: &[u8]) -> Adu {
         let identity = Identity {
             transaction: 0xCAFE,
@@ -179,6 +202,7 @@ mod tests {
         response
     }
 
+    /// Check the supported functions at their maximum permitted register quantities.
     #[test]
     fn supported_functions_and_largest_quantities() {
         let mut bank = Bank::default();
@@ -197,6 +221,7 @@ mod tests {
         assert_eq!((bank.0, bank.1), (9, 2));
     }
 
+    /// Check that rejected requests never reach the mutation path.
     #[test]
     fn invalid_requests_never_mutate_registers() {
         let mut bank = Bank(42, 0);

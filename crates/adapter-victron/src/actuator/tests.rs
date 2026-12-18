@@ -1,3 +1,15 @@
+//! Test the Multi RS control contract with an in-memory GX.
+//!
+//! The fixture implements the register interface. It records each request and
+//! can inject a fault at a selected exchange. This makes write and release
+//! sequences deterministic.
+//!
+//! # Example
+//!
+//! Simulate a lost write acknowledgement after the fixture applies a setting.
+//! Read the settings before release. If they match one of the known snapshots,
+//! the actuator can check ownership before it restores native mode.
+
 extern crate std;
 
 use super::*;
@@ -30,6 +42,7 @@ const INITIAL: Settings = Settings {
     setpoint: 80,
 };
 
+/// Create evidence for the test plant and its selected control path.
 fn evidence(service: Service, unit: u8) -> InverterEvidence<'static> {
     let mut snapshot = InverterEvidence::from_snapshot(
         service.kind,
@@ -50,6 +63,7 @@ fn evidence(service: Service, unit: u8) -> InverterEvidence<'static> {
     snapshot
 }
 
+/// Build the shared mock evidence used by actuator tests.
 fn fixture_evidence() -> MockContractEvidence {
     MockContractEvidence {
         gx_firmware: FW,
@@ -61,10 +75,12 @@ fn fixture_evidence() -> MockContractEvidence {
     }
 }
 
+/// Construct the test register contract with the selected encoding and operation.
 fn contract() -> ControlContract<'static> {
     ControlContract::for_mock(&evidence(MULTI, 40), &[MULTI], fixture_evidence()).unwrap()
 }
 
+/// Create a control gate with the prerequisites that these tests need.
 fn gate(armed: bool, max_export_watts: u32) -> PhysicalWriteGate {
     let mut gate = SiteConfig {
         startup_mode: StartupMode::Observation,
@@ -97,6 +113,7 @@ fn gate(armed: bool, max_export_watts: u32) -> PhysicalWriteGate {
     gate
 }
 
+/// Create a signed test power target in watts.
 fn target(grid_watts: i32) -> Setpoint {
     Setpoint {
         grid_watts,
@@ -128,6 +145,7 @@ struct MockGx {
 }
 
 impl MockGx {
+    /// Initialize the transport with known settings so tests can check each transition.
     fn new(unit: u8, base: u16) -> Self {
         Self {
             unit,
@@ -138,10 +156,12 @@ impl MockGx {
         }
     }
 
+    /// Queue a change or error at a specific exchange to exercise fault handling.
     fn inject(&mut self, step: usize, fault: Injection) {
         self.inject = Some((step, fault));
     }
 
+    /// Return the recorded write requests in exchange order.
     fn writes(&self) -> impl Iterator<Item = &Adu> {
         self.requests
             .iter()
@@ -150,6 +170,7 @@ impl MockGx {
 }
 
 impl Registers for MockGx {
+    /// Serve mock settings so the actuator can check its expected state.
     fn read_registers(
         &mut self,
         unit: u8,
@@ -172,6 +193,7 @@ impl Registers for MockGx {
         }
     }
 
+    /// Apply mock writes to the backing settings used for readback.
     fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
         if unit != self.unit {
             return Err(Exception::GatewayTargetUnavailable);
@@ -191,6 +213,8 @@ impl Registers for MockGx {
 
 impl MockGxExchange for &RefCell<MockGx> {
     type Error = ();
+    /// Route each request through the mock server and inject the configured exchange
+    /// behavior.
     fn exchange(&mut self, request: &Adu) -> Result<Adu, Self::Error> {
         let mut gx = self.borrow_mut();
         gx.requests.push(request.clone());
@@ -237,6 +261,7 @@ impl MockGxExchange for &RefCell<MockGx> {
     }
 }
 
+/// Check that capability problems stop the actuator before it gains control.
 #[test]
 fn rejects_missing_ambiguous_or_mismatched_capabilities() {
     // ACT-001–003
@@ -280,6 +305,8 @@ fn rejects_missing_ambiguous_or_mismatched_capabilities() {
     assert_eq!(error(&input, &[MULTI]), ContractError::Topology);
 }
 
+/// Check that the actuator submits signed targets atomically and restores the original mode
+/// on release.
 #[test]
 fn sends_atomic_signed_targets_and_restores_native_mode() {
     // ACT-004–006, ACT-020, ACT-023, ACT-025
@@ -323,6 +350,7 @@ fn sends_atomic_signed_targets_and_restores_native_mode() {
     assert!(!gate.permits_physical_write());
 }
 
+/// Check that an AC-system contract uses one aggregate target with the specified sign.
 #[test]
 fn ac_system_submits_a_single_aggregate_target_with_contract_polarity() {
     let fixture = RefCell::new(MockGx::new(100, 4921));
@@ -343,6 +371,7 @@ fn ac_system_submits_a_single_aggregate_target_with_contract_polarity() {
     actuator.release_control().unwrap();
 }
 
+/// Check that an unarmed gate or a target outside its bounds causes no Modbus traffic.
 #[test]
 fn bounds_and_arming_are_checked_before_any_exchange() {
     // ACT-007–009, ACT-024
@@ -361,6 +390,7 @@ fn bounds_and_arming_are_checked_before_any_exchange() {
     }
 }
 
+/// Check that malformed replies, exceptions, and wrong echoes cannot confirm a write.
 #[test]
 fn validates_write_identity_function_length_exception_and_echo() {
     // ACT-010–013. Exercise both acknowledgement shapes.
@@ -398,6 +428,7 @@ fn validates_write_identity_function_length_exception_and_echo() {
     }
 }
 
+/// Check that failure at each acquisition step prevents the actuator from continuing.
 #[test]
 fn acquisition_checks_each_read_and_each_write_before_continuing() {
     // ACT-014–017
@@ -475,6 +506,8 @@ fn acquisition_checks_each_read_and_each_write_before_continuing() {
     }
 }
 
+/// Check that a fault stops dispatch and still allows the operator to attempt checked
+/// release.
 #[test]
 fn active_faults_stop_dispatch_and_allow_explicit_checked_release() {
     // ACT-018, ACT-023
@@ -519,6 +552,7 @@ fn active_faults_stop_dispatch_and_allow_explicit_checked_release() {
     }
 }
 
+/// Check that changes from another writer stop the sequence in each control phase.
 #[test]
 fn a_competing_writer_stops_writes_during_acquire_apply_or_release() {
     // ACT-019, including a conflict during recovery from an uncertain write.
@@ -554,6 +588,7 @@ fn a_competing_writer_stops_writes_during_acquire_apply_or_release() {
     }
 }
 
+/// Check that a conflict retains the unexpected settings returned by the GX.
 #[test]
 fn an_unexpected_post_write_snapshot_is_preserved_in_every_phase() {
     for (step, stage) in [
@@ -592,6 +627,8 @@ fn an_unexpected_post_write_snapshot_is_preserved_in_every_phase() {
     }
 }
 
+/// Check that losing release confirmation stays a fault even when the mock applied the
+/// write.
 #[test]
 fn failed_release_remains_unconfirmed_even_if_native_mode_was_applied() {
     // ACT-021–023
@@ -645,6 +682,7 @@ fn failed_release_remains_unconfirmed_even_if_native_mode_was_applied() {
     }
 }
 
+/// Check that dropping an active session sends no write and does not restore authorization.
 #[test]
 fn dropping_an_active_session_never_sends_blind_release_or_rearms() {
     let gx = RefCell::new(MockGx::new(40, 4609));

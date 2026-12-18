@@ -1,4 +1,21 @@
-//! Register metadata and numeric wire codecs for the pinned Victron GX snapshot.
+//! Look up Victron register metadata and convert numeric values.
+//!
+//! A mapping identifies a service, address, wire format, scale and access.
+//! The tables come from pinned upstream files. The codec uses this
+//! metadata to interpret register bytes.
+//!
+//! # Example
+//!
+//! Look up battery power by service and address. The mapping declares a
+//! signed 16-bit format, so use an `i16` codec.
+//!
+//! ```
+//! use tibber_victron_ems_victron_registers::lookup;
+//!
+//! let mapping = lookup("com.victronenergy.system", 842).unwrap();
+//! assert_eq!(mapping.numeric::<i16>().unwrap().decode(&(-20_i16).to_be_bytes()), Ok(-20.0));
+//! ```
+
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -92,6 +109,8 @@ pub fn fallback_device_instance(unit_id: u8) -> Option<u32> {
 mod tests {
     use super::*;
 
+    /// Check that observed battery power and the writable setpoint have distinct typed
+    /// mappings.
     #[test]
     fn reviewed_battery_power_and_setpoint_are_distinct_typed_mappings() {
         let battery = lookup("com.victronenergy.system", 842).unwrap();
@@ -118,6 +137,7 @@ mod tests {
         assert_eq!(bytes, [0xFF, 0xFF, 0xFA, 0x24]);
     }
 
+    /// Check that register metadata preserves the documented widths and scale factors.
     #[test]
     fn source_widths_and_scales_are_preserved() {
         let voltage = lookup("com.victronenergy.system", 840)
@@ -138,6 +158,7 @@ mod tests {
         assert_eq!(lookup("com.victronenergy.multi", 4622).unwrap().words, 8);
     }
 
+    /// Check that special and reserved registers stay outside the normal mapping.
     #[test]
     fn special_and_reserved_mappings_are_excluded() {
         assert_eq!(

@@ -1,3 +1,15 @@
+//! Replay Solis register requests against the portable register bank.
+//!
+//! The test inputs include community-observed reads and locally built sessions.
+//! Each row gives a request and its expected response. The expected
+//! response describes the simulator.
+//!
+//! # Example
+//!
+//! Replay the model read for each profile. The single-phase profile returns
+//! 2030 and the three-phase profile returns 2050. A stored test target does
+//! not change the reported dispatch capability.
+
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
 use tibber_victron_ems_protocol_modbus::{Adu, Exception, Identity, RegisterTable, respond};
 use tibber_victron_ems_protocol_solis::{
@@ -9,6 +21,7 @@ const ID: Identity = Identity {
     unit: 1,
 };
 
+/// Create a representative telemetry observation for a profile test.
 fn sample() -> Telemetry {
     Telemetry {
         observed_second: 10,
@@ -23,12 +36,14 @@ fn sample() -> Telemetry {
     }
 }
 
+/// Submit a read to the profile and return the encoded words.
 fn read(bank: &mut SimulationRegisters, function: u8, address: u16, count: u16) -> Adu {
     let [ah, al] = address.to_be_bytes();
     let [ch, cl] = count.to_be_bytes();
     respond(&Adu::new(ID, &[function, ah, al, ch, cl]).unwrap(), bank)
 }
 
+/// Replay the captured poll sequence and compare the responses with the reviewed fixtures.
 #[test]
 fn observed_poll_requests_replay_against_reviewed_simulation_fixtures() {
     let mut bank = SimulationRegisters::new(
@@ -78,6 +93,7 @@ fn observed_poll_requests_replay_against_reviewed_simulation_fixtures() {
     }
 }
 
+/// Check that valid zero, missing data, old data, and future timestamps remain distinct.
 #[test]
 fn valid_zero_missing_stale_and_future_telemetry_are_distinct() {
     let mut bank = SimulationRegisters::new(
@@ -108,6 +124,7 @@ fn valid_zero_missing_stale_and_future_telemetry_are_distinct() {
     assert_eq!(read(&mut bank, 4, 33139, 1).pdu(), [0x84, 11]);
 }
 
+/// Check that protected fields and incomplete transactions cannot change a stored target.
 #[test]
 fn protected_fields_and_partial_transactions_never_replace_a_complete_target() {
     let complete = Adu::new(ID, &[16, 0xAC, 0x4A, 0, 2, 4, 0xFF, 0xFF, 0xFF, 0x06]).unwrap();
@@ -141,8 +158,10 @@ fn protected_fields_and_partial_transactions_never_replace_a_complete_target() {
     assert_eq!(read(&mut test, 4, 34502, 3).pdu(), [4, 6, 0, 0, 0, 0, 0, 0]);
 }
 
+/// Exercise both profiles with synthetic bridge sessions and check their reported status.
 #[test]
 fn synthetic_bridge_sessions_preserve_truthful_status_in_both_profiles() {
+    /// Convert the hexadecimal test fixture into request bytes.
     fn hex_bytes(hex: &str) -> Vec<u8> {
         let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
         assert!(remainder.is_empty(), "odd fixture byte count");
@@ -152,6 +171,7 @@ fn synthetic_bridge_sessions_preserve_truthful_status_in_both_profiles() {
             .collect()
     }
 
+    /// Construct a test register bank for the selected profile.
     fn bank(profile: Profile, dispatch: DispatchRegisters) -> SimulationRegisters {
         SimulationRegisters::new(profile, ID.unit, "replay-01", 10, dispatch).unwrap()
     }

@@ -1,3 +1,15 @@
+//! Convert between register bytes and scaled physical values.
+//!
+//! A typed codec checks the integer type against the mapping. A scale divisor
+//! converts a wire value to a physical value. A writable codec additionally
+//! checks the access field in the mapping.
+//!
+//! # Example
+//!
+//! Read a voltage word of 515 with a scale divisor of 10. The decoded value
+//! is 51.5 V. A codec that receives four bytes for this two-byte word reports
+//! a width error.
+
 use super::{Access, Mapping, WireType};
 use core::marker::PhantomData;
 
@@ -8,7 +20,9 @@ mod sealed {
         const WIRE_TYPE: WireType;
         const MIN: i64;
         const MAX: i64;
+        /// Read register words into the primitive representation.
         fn read(bytes: &[u8]) -> i64;
+        /// Write the primitive representation into the supplied register words.
         fn write(value: i64, bytes: &mut [u8]);
     }
 }
@@ -24,12 +38,14 @@ macro_rules! numeric_types {
             const MIN: i64 = <$type>::MIN as i64;
             const MAX: i64 = <$type>::MAX as i64;
 
+            /// Decode the primitive from words in the register map's byte order.
             fn read(bytes: &[u8]) -> i64 {
                 // Register::decode verifies the exact width first.
                 let bytes = bytes.try_into().expect("checked register width");
                 i64::from(<$type>::from_be_bytes(bytes))
             }
 
+            /// Encode the primitive into words in the register map's byte order.
             fn write(value: i64, bytes: &mut [u8]) {
                 // WritableRegister::encode checks the range and width first.
                 bytes.copy_from_slice(&(value as $type).to_be_bytes());
@@ -60,6 +76,7 @@ pub struct Register<'a, T> {
 pub struct WritableRegister<'a, T>(Register<'a, T>);
 
 impl Mapping {
+    /// Return the numeric format when the register uses a supported scalar representation.
     pub fn numeric<T: Numeric>(&self) -> Result<Register<'_, T>, CodecError> {
         if T::WIRE_TYPE != self.wire_type
             || usize::from(self.words) * 2 != core::mem::size_of::<T>()
@@ -77,6 +94,8 @@ impl Mapping {
 }
 
 impl<'a, T: Numeric> Register<'a, T> {
+    /// Decode register words and apply the reviewed scale factor to obtain an engineering
+    /// value.
     pub fn decode(&self, bytes: &[u8]) -> Result<f64, CodecError> {
         if bytes.len() != core::mem::size_of::<T>() {
             return Err(CodecError::Width);
@@ -84,6 +103,7 @@ impl<'a, T: Numeric> Register<'a, T> {
         Ok(T::read(bytes) as f64 / self.mapping.scale)
     }
 
+    /// Report whether the register permits writes under the reviewed mapping.
     pub fn writable(self) -> Result<WritableRegister<'a, T>, CodecError> {
         if self.mapping.access != Access::ReadWrite {
             return Err(CodecError::ReadOnly);
@@ -125,6 +145,7 @@ mod tests {
     use super::*;
     use crate::lookup;
 
+    /// Check that fractional and negative scale factors survive a round trip.
     #[test]
     fn fractional_and_negative_divisors_round_trip() {
         let base = *lookup("com.victronenergy.acsystem", 4922).unwrap();
@@ -142,6 +163,7 @@ mod tests {
         }
     }
 
+    /// Check that invalid values and buffer widths leave output unchanged.
     #[test]
     fn range_and_width_errors_leave_output_untouched() {
         let mapping = lookup("com.victronenergy.acsystem", 4922).unwrap();

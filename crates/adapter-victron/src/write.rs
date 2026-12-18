@@ -1,3 +1,14 @@
+//! Encode and check writes used by the mock actuator.
+//!
+//! A mode uses one word. A signed power target uses two words. The actuator
+//! checks permission separately before it uses either request.
+//!
+//! # Example
+//!
+//! Encode a complete target as function 16, which writes multiple registers.
+//! After the response, verify the unit, transaction, start address and
+//! quantity. A matching response confirms only the Modbus exchange.
+
 use tibber_victron_ems_protocol_modbus::{Adu, FramingError, Identity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -15,6 +26,7 @@ pub(crate) struct WriteRequest {
 }
 
 impl WriteRequest {
+    /// Build a write for the verified control mode register.
     pub fn mode(id: Identity, address: u16, value: [u8; 2]) -> Self {
         let [hi, lo] = address.to_be_bytes();
         Self {
@@ -22,6 +34,7 @@ impl WriteRequest {
         }
     }
 
+    /// Build a write for the signed setpoint using the verified width and encoding.
     pub fn setpoint(id: Identity, address: u16, value: [u8; 4]) -> Self {
         let [hi, lo] = address.to_be_bytes();
         Self {
@@ -33,10 +46,13 @@ impl WriteRequest {
         }
     }
 
+    /// Borrow the complete Modbus frame built for this write.
     pub fn request(&self) -> &Adu {
         &self.request
     }
 
+    /// Check that the reply identifies the original write and echoes the expected
+    /// operation.
     pub fn validate(&self, reply: &Adu) -> Result<(), WriteError> {
         reply
             .check_identity(self.request.identity())

@@ -1,3 +1,15 @@
+//! Build and decode complete Modbus TCP messages.
+//!
+//! A message has a header and a protocol data unit (PDU). The PDU contains
+//! a function code and its data. TCP can split one message across several
+//! reads or return several messages together.
+//!
+//! # Example
+//!
+//! Feed a partial header to the stream decoder. It keeps the bytes until
+//! more arrive. When the complete message arrives, the decoder returns
+//! one message and leaves any later bytes for the next call.
+
 pub const MAX_ADU_BYTES: usize = 260;
 const HEADER_PREFIX: usize = 6;
 const HEADER_BYTES: usize = 7;
@@ -23,6 +35,8 @@ pub struct Adu {
 }
 
 impl Adu {
+    /// Build a Modbus TCP frame from its identity and payload. Validate the payload length
+    /// before encoding the header.
     pub fn new(identity: Identity, pdu: &[u8]) -> Result<Self, FramingError> {
         if pdu.is_empty() || pdu.len() > MAX_ADU_BYTES - HEADER_BYTES {
             return Err(FramingError::Length);
@@ -36,14 +50,17 @@ impl Adu {
         Ok(Self { bytes, length })
     }
 
+    /// Borrow the complete frame, including the Modbus TCP header.
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes[..self.length]
     }
 
+    /// Borrow the Modbus protocol payload, which starts with the function code.
     pub fn pdu(&self) -> &[u8] {
         &self.bytes[HEADER_BYTES..self.length]
     }
 
+    /// Return the transaction and unit identity from the header.
     pub fn identity(&self) -> Identity {
         Identity {
             transaction: u16::from_be_bytes([self.bytes[0], self.bytes[1]]),
@@ -51,6 +68,7 @@ impl Adu {
         }
     }
 
+    /// Check that a reply belongs to the expected transaction and unit.
     pub fn check_identity(&self, expected: Identity) -> Result<(), FramingError> {
         let identity = self.identity();
         if identity.transaction != expected.transaction {
@@ -70,6 +88,7 @@ pub struct StreamDecoder {
 }
 
 impl Default for StreamDecoder {
+    /// Create an empty stream decoder.
     fn default() -> Self {
         Self {
             bytes: [0; MAX_ADU_BYTES],
@@ -79,6 +98,7 @@ impl Default for StreamDecoder {
 }
 
 impl StreamDecoder {
+    /// Report whether the decoder contains an incomplete frame.
     pub fn is_empty(&self) -> bool {
         self.buffered == 0
     }
@@ -108,6 +128,7 @@ impl StreamDecoder {
         }))
     }
 
+    /// Copy only enough bytes to reach the next expected frame boundary.
     fn fill_until(&mut self, target: usize, input: &mut &[u8]) {
         let count = target.saturating_sub(self.buffered).min(input.len());
         self.bytes[self.buffered..self.buffered + count].copy_from_slice(&input[..count]);
@@ -124,6 +145,7 @@ mod tests {
         unit: 100,
     };
 
+    /// Check that splitting a maximum-size frame at any byte preserves data and identity.
     #[test]
     fn every_split_of_maximum_adu_preserves_identity_and_bytes() {
         let expected = Adu::new(ID, &[0xAB; 253]).unwrap();
@@ -139,6 +161,8 @@ mod tests {
         }
     }
 
+    /// Check that the decoder separates coalesced frames and rejects the wrong response
+    /// identity.
     #[test]
     fn coalesced_frames_and_mismatched_response_identity() {
         let other_id = Identity {
@@ -166,6 +190,7 @@ mod tests {
         );
     }
 
+    /// Check that invalid protocol and length fields fail at the header boundary.
     #[test]
     fn rejects_invalid_protocol_and_lengths_at_the_header() {
         for (prefix, error) in [

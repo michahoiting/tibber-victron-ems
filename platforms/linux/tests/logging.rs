@@ -1,3 +1,15 @@
+//! Verify the Linux command line and its output streams.
+//!
+//! Diagnostic results go to standard output. The logger writes to standard
+//! error. The tests use a fake GX to check which protocol details appear in
+//! each output stream.
+//!
+//! # Example
+//!
+//! Set the frame trace filter and pass the frame logging option. Verify that
+//! the complete request, response and exception frames appear in the log
+//! and that the report contains only observation results.
+
 use std::net::Ipv4Addr;
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -6,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::time::timeout;
 
+/// Create the Linux CLI command used by the integration tests.
 fn cli(filter: Option<&str>) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_tibber-victron-ems-linux"));
     command
@@ -17,10 +30,12 @@ fn cli(filter: Option<&str>) -> Command {
     command
 }
 
+/// Decode captured standard error for assertions about diagnostics and logs.
 fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
 }
 
+/// Check that verbosity sets the default filter and that the environment can override it.
 #[test]
 fn verbose_sets_default_filter_and_environment_overrides_it() {
     let ordinary = cli(None).arg("diagnose").output().unwrap();
@@ -41,6 +56,8 @@ fn verbose_sets_default_filter_and_environment_overrides_it() {
     assert!(stderr(&verbose).contains("Collecting simulator diagnostics"));
 }
 
+/// Check that help and invocation errors retain their expected output channels and exit
+/// codes.
 #[test]
 fn help_and_failed_invocations_keep_their_output_channels_and_exit_status() {
     let help = cli(None).args(["observe-gx", "--help"]).output().unwrap();
@@ -57,6 +74,8 @@ fn help_and_failed_invocations_keep_their_output_channels_and_exit_status() {
     assert!(!logs.contains("test-id-private-sentinel"));
 }
 
+/// Check that the GX observer rejects operator-supplied serial numbers and firmware
+/// versions.
 #[test]
 fn gx_observer_does_not_accept_manual_serials_or_firmware() {
     let help = cli(None).args(["observe-gx", "--help"]).output().unwrap();
@@ -85,6 +104,7 @@ fn gx_observer_does_not_accept_manual_serials_or_firmware() {
     }
 }
 
+/// Check that observation data stays separate from logs even with verbose logging enabled.
 #[tokio::test]
 async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     let report = observe(Some("trace"), false, &[]).await;
@@ -129,6 +149,7 @@ async fn gx_observation_separates_reports_from_all_enabled_log_levels() {
     assert!(!logs.contains("TRACE"));
 }
 
+/// Check that the device report sends only reads and keeps optional data independent.
 #[tokio::test]
 async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
     let report = observe(
@@ -165,6 +186,7 @@ async fn gx_device_report_reads_only_and_keeps_optional_data_separate() {
     assert!(!stdout.contains("reported_firmware:"));
 }
 
+/// Check that frame logs need explicit opt-in and keep raw wire values on standard error.
 #[tokio::test]
 async fn gx_frame_logging_requires_opt_in_and_keeps_wire_values_on_stderr() {
     let capture = "--log-modbus-frames";
@@ -208,6 +230,7 @@ async fn gx_frame_logging_requires_opt_in_and_keeps_wire_values_on_stderr() {
     }
 }
 
+/// Run an observer session against the fixture and capture its output for assertions.
 async fn observe(filter: Option<&str>, reject_required_read: bool, options: &[&str]) -> Output {
     let device_data = options.contains(&"--battery-unit");
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();

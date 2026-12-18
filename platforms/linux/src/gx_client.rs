@@ -1,3 +1,15 @@
+//! Run bounded Modbus TCP reads against the Victron GX.
+//!
+//! The observation client sends function 03. A timeout ends the exchange.
+//! For a transport failure the client can reconnect and retry one read with
+//! a new transaction ID.
+//!
+//! # Example
+//!
+//! The GX sends no reply to the first read. The client closes that socket
+//! and starts a new exchange after backoff. It accepts a reply only if its
+//! transaction and unit match the new request.
+
 use crate::modbus_log::{Direction, FrameLog};
 use log::{debug, trace};
 use std::io;
@@ -17,6 +29,7 @@ pub enum GxError {
 }
 
 impl std::fmt::Display for GxError {
+    /// Format a GX client error with its operation or protocol detail.
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Timeout => formatter.write_str("GX read timed out"),
@@ -42,6 +55,7 @@ impl GxClient {
     const INITIAL_BACKOFF: Duration = Duration::from_millis(100);
     const MAX_BACKOFF: Duration = Duration::from_secs(2);
 
+    /// Create a GX client with the configured endpoint and timeout policy.
     pub fn new(endpoint: SocketAddr, request_timeout: Duration, log_modbus_frames: bool) -> Self {
         Self {
             endpoint,
@@ -133,6 +147,7 @@ impl GxClient {
     }
 }
 
+/// Exchange an actuator request using the GX client transport.
 async fn exchange(
     socket: &mut TcpStream,
     request: ReadHolding,
@@ -144,6 +159,8 @@ async fn exchange(
     request.decode(&response, words).map_err(GxError::Protocol)
 }
 
+/// Send one frame and receive the corresponding response. Handle connection and response
+/// failures through the client.
 pub(crate) async fn exchange_frame(
     socket: &mut TcpStream,
     request: &Adu,
@@ -184,6 +201,7 @@ mod tests {
     use tibber_victron_ems_simulator::{FakeGx, Plant, PlantConfig};
     use tokio::net::TcpListener;
 
+    /// Read a complete test request from the socket for a scripted GX reply.
     async fn receive_request(socket: &mut TcpStream) -> Adu {
         let mut bytes = [0; 12];
         socket.read_exact(&mut bytes).await.unwrap();
@@ -195,6 +213,7 @@ mod tests {
         request
     }
 
+    /// Check that a regular reply and a Modbus exception can use the same connection.
     #[tokio::test]
     async fn fake_gx_normal_read_and_exception_reuse_the_connection() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -224,6 +243,8 @@ mod tests {
         peer.await.unwrap();
     }
 
+    /// Check that a lost response causes reconnection with a new transaction and that a
+    /// split reply still decodes.
     #[tokio::test]
     async fn lost_reply_reconnects_with_new_transaction_and_split_reply() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -251,6 +272,7 @@ mod tests {
         peer.await.unwrap();
     }
 
+    /// Check that a reply for the wrong transaction invalidates its connection.
     #[tokio::test]
     async fn wrong_transaction_is_rejected_without_reusing_its_stream() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();

@@ -1,4 +1,14 @@
-//! Services and read-only capability evidence associated with the pinned GX map.
+//! Identify GX services and record their readable features.
+//!
+//! A service names one type of device or data source. A device instance
+//! identifies one service of that type. A Modbus unit ID is the address the
+//! client sends on the wire.
+//!
+//! # Example
+//!
+//! Resolve a battery unit against the discovered inventory. First check a
+//! direct instance match. Use a published alias only if it resolves to an
+//! unambiguous service of the requested type.
 
 use tibber_victron_ems_victron_registers::{Mapping, UNIT_IDS, fallback_device_instance, lookup};
 
@@ -12,6 +22,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Return the service name used by the Victron register metadata.
     pub const fn name(self) -> &'static str {
         match self {
             Self::System => "com.victronenergy.system",
@@ -173,6 +184,8 @@ pub struct GxFirmware {
 }
 
 impl GxFirmware {
+    /// Decode a snapshot value according to the reviewed unit, scale, and register
+    /// representation.
     pub fn decode(words: [u16; 2]) -> Option<Self> {
         let [major, minor_encoded] = words[0].to_be_bytes();
         let [reserved, beta] = words[1].to_be_bytes();
@@ -215,6 +228,7 @@ pub struct InverterEvidence<'a> {
 }
 
 impl<'a> InverterEvidence<'a> {
+    /// Derive the known control capability from a topology snapshot.
     pub fn from_snapshot(
         kind: Kind,
         unit: Option<u8>,
@@ -244,6 +258,7 @@ impl<'a> InverterEvidence<'a> {
 mod tests {
     use super::*;
 
+    /// Check that a direct instance match takes precedence over a documented alias.
     #[test]
     fn aliases_are_typed_and_direct_match_takes_precedence() {
         let system = Service {
@@ -288,6 +303,7 @@ mod tests {
         );
     }
 
+    /// Check that operations available only through D-Bus never acquire a Modbus mapping.
     #[test]
     fn capability_metadata_never_maps_dbus_only_operations() {
         assert_eq!(

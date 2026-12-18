@@ -1,4 +1,15 @@
-//! Linux simulation and read-only GX observation entry point.
+//! Start the Linux command selected by the operator.
+//!
+//! The binary parses the command line and configures logging before it
+//! opens network connections. Simulation serves a model. Gateway and
+//! observation commands read native GX data.
+//!
+//! # Example
+//!
+//! Run the diagnostics command to get one simulated plant measurement on
+//! standard output. Use the serve command to open the two simulator
+//! listeners for continued testing.
+
 #![forbid(unsafe_code)]
 
 mod config;
@@ -29,6 +40,7 @@ enum Command {
 }
 
 impl Command {
+    /// Parse the command line and identify the requested Linux subcommand.
     fn parse() -> io::Result<Self> {
         let mut args = std::env::args().skip(1).peekable();
         if args.peek().is_some_and(|argument| argument == "gateway") {
@@ -69,11 +81,13 @@ impl Command {
         }
     }
 
+    /// Extract the requested verbosity for the default log level.
     fn verbose(&self) -> bool {
         matches!(self, Self::Simulation(_, config) if config.verbose)
     }
 }
 
+/// Initialize logging, run the command, and map errors to a failing process exit.
 fn main() -> ExitCode {
     let command = Command::parse();
     let default_filter = if command.as_ref().is_ok_and(Command::verbose) {
@@ -93,6 +107,7 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Run the selected command and direct its result to the appropriate output.
 fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     let (invoked, config) = match command {
         Command::Help(help) => {
@@ -144,12 +159,14 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Create the asynchronous runtime used by the Linux commands.
 fn runtime() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
 }
 
+/// Start the simulator listeners using the configured Solis and fake GX endpoints.
 async fn serve(config: Config, simulation: Simulation) -> io::Result<()> {
     let solis_ip = config
         .bridge_test

@@ -1,3 +1,15 @@
+//! Read command-line options for the Linux simulator.
+//!
+//! The configuration selects the ports, Solis profile and simulation mode.
+//! It checks whether the addresses for an isolated Bridge test are valid.
+//! The parser completes before the command opens any listener.
+//!
+//! # Example
+//!
+//! Run the simulator with the default options. Both listeners use loopback,
+//! the address for connections on the same host. A LAN Bridge test requires
+//! both a bind address and one permitted peer address.
+
 use std::{io, net::Ipv4Addr};
 
 use tibber_victron_ems_protocol_solis::Profile;
@@ -53,6 +65,7 @@ pub struct Config {
 }
 
 impl Default for Config {
+    /// Return the default simulation configuration with local listening.
     fn default() -> Self {
         Self {
             solis_port: 1502,
@@ -72,6 +85,8 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Parse simulation options and check that the selected profile, bind address, and peer
+    /// are compatible.
     pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<(Invoked, Self)> {
         let mut args = args.into_iter().peekable();
         let invoked = match args.peek().map(String::as_str) {
@@ -170,18 +185,21 @@ impl Config {
     }
 }
 
+/// Parse an option value as a literal IPv4 address.
 fn parse_ipv4(value: &str, flag: &str) -> io::Result<Ipv4Addr> {
     value
         .parse()
         .map_err(|_| invalid(&format!("invalid IPv4 address for {flag}")))
 }
 
+/// Parse the next argument as the numeric type required by the option.
 fn parse_number<T: std::str::FromStr>(value: &str, flag: &str) -> io::Result<T> {
     value
         .parse()
         .map_err(|_| invalid(&format!("invalid number for {flag}")))
 }
 
+/// Build an input error suitable for reporting on the command line.
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
@@ -190,6 +208,8 @@ fn invalid(message: &str) -> io::Error {
 mod tests {
     use super::*;
 
+    /// Check that a LAN bridge test requires explicit local and peer addresses and the EH1P
+    /// profile.
     #[test]
     fn bridge_test_requires_an_explicit_local_address_and_peer_on_eh1p_serve() {
         let bind = "--bridge-test-bind";
@@ -223,6 +243,7 @@ mod tests {
         }
     }
 
+    /// Check local defaults and rejection of invalid options.
     #[test]
     fn configuration_defaults_are_local_and_invalid_options_are_rejected() {
         let (_, defaults) = Config::parse([]).unwrap();

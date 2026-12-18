@@ -1,5 +1,14 @@
-//! In-process synthetic dispatch adapter. Its profile values are test inputs
-//! and are independent of the Solis register bank and real Bridge semantics.
+//! Decode test register writes into portable dispatch commands.
+//!
+//! A synthetic profile defines the test mode codes, flag values, word order
+//! and scale. These inputs let the fixture check the dispatch service under
+//! different encodings.
+//!
+//! # Example
+//!
+//! Configure 10 W per unit and a high-word-first order. A target with
+//! words zero and 300 requests 3000 W. A single target word cannot replace
+//! a complete command.
 
 use core::num::NonZeroU32;
 use tibber_victron_ems_application::dispatch::{
@@ -69,6 +78,8 @@ pub struct SyntheticDispatch {
 }
 
 impl SyntheticDispatch {
+    /// Initialize simulated dispatch using the selected register profile and operating
+    /// limits.
     pub fn new(
         profile: SyntheticProfile,
         limits: DispatchLimits,
@@ -86,6 +97,7 @@ impl SyntheticDispatch {
         })
     }
 
+    /// Validate and process the virtual write through the simulator register mapping.
     pub fn write(
         &mut self,
         now: Tick,
@@ -171,10 +183,12 @@ impl SyntheticDispatch {
         })
     }
 
+    /// Return the simulated dispatch state.
     pub fn dispatch(&self) -> &Dispatch {
         &self.service
     }
 
+    /// Report the simulator's current status for diagnostics.
     pub fn status(&self, now: Tick) -> DispatchStatus {
         self.service.dispatch_status(now)
     }
@@ -191,10 +205,12 @@ mod tests {
     use super::*;
     use tibber_victron_ems_application::dispatch::{Renewal, WriteError};
 
+    /// Build a test timestamp in milliseconds.
     fn tick(ms: u32) -> Tick {
         Tick::from_wrapping_millis(ms)
     }
 
+    /// Create the register profile used by the dispatch tests.
     fn profile(order: WordOrder, scale: u32) -> SyntheticProfile {
         // Deliberately local values. They are not claimed to be Solis mappings.
         SyntheticProfile {
@@ -207,10 +223,12 @@ mod tests {
         }
     }
 
+    /// Supply the operating limits for simulated dispatch tests.
     fn limits() -> DispatchLimits {
         DispatchLimits::new(5000, 5000, 100, Renewal::CompleteCommandOnly).unwrap()
     }
 
+    /// Submit a complete test command with the selected wire representation.
     fn commit(mode: u16, flags: u16, target: SyntheticTarget) -> SyntheticWrite {
         SyntheticWrite::Commit {
             mode,
@@ -220,6 +238,7 @@ mod tests {
         }
     }
 
+    /// Check that target decoding follows the profile's word order and scale.
     #[test]
     fn word_order_and_scale_are_explicit_profile_choices() {
         for (profile, words, expected) in [
@@ -248,6 +267,8 @@ mod tests {
         }
     }
 
+    /// Check that unsupported, incomplete, and overflowing writes leave the current command
+    /// intact.
     #[test]
     fn unsupported_partial_and_overflowing_transactions_preserve_complete_command() {
         let mut simulation =
@@ -300,6 +321,7 @@ mod tests {
         assert_eq!(simulation.watchdog_tick(tick(53), Health::Healthy), None);
     }
 
+    /// Check that the standby value comes from the chosen profile.
     #[test]
     fn standby_mode_must_match_the_profile() {
         let mut simulation =

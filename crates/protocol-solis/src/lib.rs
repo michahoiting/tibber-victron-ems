@@ -1,4 +1,16 @@
-//! Versioned experimental Solis profile for isolated simulation.
+//! Expose a candidate Solis register profile to a Modbus client.
+//!
+//! The register bank supplies inverter identity, measurements and selected
+//! readbacks. Input and holding registers are separate tables. A sample has
+//! an age limit. The bank distinguishes a missing sample from a valid zero.
+//!
+//! # Example
+//!
+//! A bridge can read address 35000 before a battery measurement is ready.
+//! The single-phase profile returns model code 2030. A read of state of charge
+//! at address 33139 returns an unavailable-data exception until the bank has
+//! a fresh value.
+
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -22,6 +34,7 @@ pub enum Profile {
 }
 
 impl Profile {
+    /// Return the model identification associated with this Solis profile.
     pub const fn model(self) -> &'static str {
         match self {
             Self::SinglePhase => "Solis S6-EH1P",
@@ -29,6 +42,7 @@ impl Profile {
         }
     }
 
+    /// Return the profile's numeric identification code.
     pub const fn code(self) -> u16 {
         match self {
             Self::SinglePhase => 2030,
@@ -148,20 +162,25 @@ impl SimulationRegisters {
         self
     }
 
+    /// Store a timestamped observation that the bridge can read through the selected
+    /// profile.
     pub fn update_telemetry(&mut self, now_seconds: u64, sample: Option<Telemetry>) {
         self.now_seconds = now_seconds.max(self.now_seconds);
         self.sample = sample;
     }
 
+    /// Report the last register read recorded for diagnostics.
     pub fn last_read(&self) -> Option<ReadDiagnostic> {
         self.last_read
     }
 
+    /// Return the stored target in watts when a complete virtual write has provided one.
     pub fn stored_target_watts(&self) -> Option<i32> {
         self.stored_target
             .and_then(|words| decode_scaled_i32(words, 10).ok())
     }
 
+    /// Return the latest telemetry only when its timestamp is within the allowed age.
     fn fresh_telemetry(&self) -> Result<Telemetry, Exception> {
         self.sample
             .filter(|sample| {
@@ -172,6 +191,7 @@ impl SimulationRegisters {
             .ok_or(Exception::GatewayTargetUnavailable)
     }
 
+    /// Resolve a read-only register for the selected profile at the current time.
     fn input_word(&self, address: u16) -> Result<u16, Exception> {
         match address {
             33004..=33018 => {
@@ -223,6 +243,7 @@ impl SimulationRegisters {
         }
     }
 
+    /// Resolve an EH1P input word from the profile metadata and available plant telemetry.
     fn eh1p_input_word(&self, address: u16) -> Result<u16, Exception> {
         let config = self.eh1p_readback.ok_or(Exception::IllegalAddress)?;
         let unavailable = Exception::GatewayTargetUnavailable;
@@ -257,6 +278,7 @@ impl SimulationRegisters {
         }
     }
 
+    /// Resolve a holding word using the selected readback policy.
     fn holding_word(&self, address: u16) -> Result<u16, Exception> {
         if let Some(config) = self.eh1p_readback {
             match address {
@@ -298,6 +320,8 @@ impl SimulationRegisters {
 }
 
 impl Registers for SimulationRegisters {
+    /// Read a complete span from the selected virtual register space. Apply the profile
+    /// rules for unavailable data.
     fn read_registers(
         &mut self,
         unit: u8,
@@ -330,6 +354,8 @@ impl Registers for SimulationRegisters {
         result
     }
 
+    /// Accept supported virtual writes in complete transactions. A stored target by itself
+    /// has no physical effect.
     fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
         if unit != self.unit {
             return Err(Exception::GatewayTargetUnavailable);
