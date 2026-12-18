@@ -1,16 +1,16 @@
 # Task 6.2 commissioning preflight
 
-**Status: incomplete. Physical control remains blocked.** This record combines the operator's installation information and screenshots with read-only checks on 18 December 2026 (Europe/Amsterdam). The readings describe one operating point. Endpoint addresses, serial numbers, VRM identifiers and raw site measurements are omitted.
+**Status: incomplete. Physical control remains blocked.** This record combines the operator's installation information and screenshots with read-only checks on 18 December 2026 (Europe/Amsterdam). The live readings describe one operating point. The device settings below are transcribed from the supplied screenshots. Endpoint addresses, serial numbers, VRM identifiers and raw site power measurements are omitted.
 
 ## Installed equipment and logical topology
 
 | Item | Evidence | Still to confirm |
 |---|---|---|
 | Cerbo GX | Operator identified the hardware as Cerbo GX. Unit 100 returned Venus OS v3.86 from the system firmware registers. | — |
-| Multi RS | The supplied device screen identifies an RS 48/6000/100. One `multi` service was listed, Unit 40. The operator reported installation on L1. FC03 reported one phase, AC Input 1 active, and nonzero L1 AC-in and AC-out voltage. | Exact product code and tracker generation, installed firmware, and the AC-out circuit inventory. Tracker registers returned off or zero values at the observed operating point. Those values leave the installed tracker count and wiring open. |
-| AC system | Unit 100 answered for `acsystem`. Local and aggregate ESS mode reads both returned mode 1 during the snapshot. | Verify which control path is effective, its sign and scale, and its behavior during acquisition and release during commissioning. |
-| Grid meter | The supplied GX service screen identifies a VM-3P75CT, Unit 30. FC03 returned signed L1–L3 power on that service. Per-phase readings were consistent with the system grid readings at the observed operating point. | Confirm meter placement at the grid connection, CT orientation and phase labels against the installation wiring. |
-| Battery | The supplied screens identify a CAN-bus JK-BMS, Unit 225, with VRM Device Instance 512. The supplied VRM device detail lists firmware v19.26. The live BMS reported voltage, current, temperature and SoC. | Current firmware confirmation, pack configuration and approved operating envelope. |
+| Multi RS | VictronConnect identifies Multi RS Smart 48/6000/100, product ID `0xA443`. Victron lists this as the dual-tracker Multi RS Solar 48/6000/100-450/100 (`PMR482602020`). The screen reports firmware v1.34 and bootloader v1.03. One `multi` service was listed, Unit 40. The operator reported installation on L1. FC03 reported one phase, AC Input 1 active, and nonzero L1 AC-in and AC-out voltage. | Confirm the AC-out circuit inventory and DC PV wiring. The live tracker values were off or zero at the observed operating point. |
+| AC system | Unit 100 answered for `acsystem`. Local and aggregate ESS mode reads both returned mode 1. The supplied ESS screen confirms Optimized without BatteryLife, an ESS minimum SoC setting of 10% except during grid failure, and Dynamic ESS enabled. | Verify which control path is effective, its sign and scale, and its behavior during acquisition and release during commissioning. |
+| Grid meter | The supplied GX service screen identifies a VM-3P75CT, Unit 30. VictronConnect shows product ID `0xA1B1`, firmware v1.11 and bootloader v1.06. FC03 returned signed L1–L3 power on that service. Per-phase readings were consistent with the system grid readings at the observed operating point. | Confirm meter placement at the grid connection, CT orientation and phase labels against the installation wiring. |
+| Battery | The supplied screens identify a CAN-bus JK-BMS, Unit 225, with VRM Device Instance 512. The supplied VRM device detail lists firmware v19.26. The battery settings show 48 V, 314 Ah, lithium (LiFePO4), and BMS control enabled. The live BMS reported voltage, current, temperature and SoC. | Current BMS firmware confirmation, pack wiring and approved operating envelope. |
 | AC PV | The supplied GX service list identifies a SolarEdge inverter, Unit 20. The position and L1 voltage read returned Modbus exception 0x0A during this observation. | Confirm connection side and phase coverage against the installation wiring and repeat the observation under suitable conditions. |
 | Tibber Bridge | The Bridge is outside this read-only GX run. | Installed Bridge firmware and applicable provider scope for any intended test. |
 
@@ -18,31 +18,31 @@ VictronConnect exposes the installed Multi RS model and firmware in [Product inf
 
 The evidence supports a three-phase metering topology with one reported Multi RS on L1. The installer record still needs to identify the meter boundary, AC input source and protected AC-out circuits, and the AC and DC PV paths. Those details determine which readings are valid inputs to power-balance verification.
 
-## Approved site limits
+## Observed settings and approved site limits
 
-| Field | Approval status |
-|---|---|
-| Maximum battery charging power and any additional current limit | Pending installer-approved value |
-| Maximum battery discharging power and any additional current limit | Pending installer-approved value |
-| Maximum grid import and measurement scope | Pending installer-approved value |
-| Export permission, maximum export and measurement scope | Pending installer-approved decision and value |
-| Minimum and maximum operational SoC | Pending installer-approved values |
-| Applicable grid code and protection settings | Pending installer record |
-| Approver, approval date and record reference | Pending |
+| Field | Observed setting | Approval status |
+|---|---|---|
+| Maximum battery charging power and any additional current limit | Battery settings show a configured 100 A charge limit. | Pending installer-approved power and current limits |
+| Maximum battery discharging power and any additional current limit | Battery settings show a configured 100 A discharge limit. | Pending installer-approved power and current limits |
+| Maximum grid import and measurement scope | — | Pending installer-approved value |
+| Export permission, maximum export and measurement scope | — | Pending installer-approved decision and value |
+| Minimum and maximum operational SoC | The ESS screen shows a 10% minimum except during grid failure. The separate low-SoC shutdown option in the battery settings is off. | Pending installer-approved operating bounds |
+| Applicable grid code and protection settings | — | Pending installer record |
+| Approver, approval date and record reference | — | Pending |
 
-The BMS returned nonzero dynamic ceilings and ambiguous zero charge/discharge permission and alarm fields. Those ceilings are runtime observations. The table above records site approvals separately from BMS requests, inverter ratings and observed settings.
+The BMS returned nonzero dynamic ceilings and ambiguous zero charge/discharge permission and alarm fields. The preflight keeps those runtime observations, the configured current limits and the ESS minimum separate from the pending approval record.
 
 ## Preflight disposition
 
 | Checklist item | Status | Evidence or open requirement |
 |---|---|---|
-| Device topology | Partial | Equipment and logical services recorded above. Product code and wiring confirmation pending. |
-| Firmware | Partial | Live GX firmware and screenshot-reported BMS firmware recorded. Multi RS and Bridge versions pending. |
+| Device topology | Partial | Multi RS variant and logical services recorded above. Physical wiring confirmation pending. |
+| Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version and current BMS version confirmation pending. |
 | Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge service is screenshot evidence and its live probe was unavailable. |
 | BMS envelope | Blocked | Approved battery limits and independently verified BMS permissions remain pending. |
 | Site envelope | Blocked | Approved limits and grid/export policy remain pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
-| Exclusive control | Pending | Identify the current controller and verify exclusive ownership for the proposed commissioning window. |
+| Exclusive control | Blocked | The ESS screen shows Dynamic ESS enabled. Verify exclusive ownership and the status of any other controller for the proposed commissioning window. |
 | Native control | Not run | Candidate registers returned data. Physical control effects and release remain tests for 6.3. |
 | Native fallback | Not run | Device-side timeout and recovery remain tests for supervised commissioning. |
 | Register provenance | Recorded | Pinned inputs and hashes recorded below. |
