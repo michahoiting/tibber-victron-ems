@@ -5,12 +5,14 @@ mod config;
 mod gx_client;
 mod gx_observe;
 mod server;
+mod site_limits;
 
 use config::{Config, Invoked};
 use log::{debug, error, info};
 use server::{Endpoint, Simulation, handle_connections, run_watchdog};
 use std::io;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
@@ -20,6 +22,7 @@ enum Command {
     Simulation(Invoked, Config),
     Observe(gx_observe::Config),
     Help(&'static str),
+    ValidateSiteLimits(PathBuf),
 }
 
 impl Command {
@@ -31,6 +34,22 @@ impl Command {
                 Some(config) => Self::Observe(config),
                 None => Self::Help(gx_observe::HELP),
             });
+        }
+        if args
+            .peek()
+            .is_some_and(|argument| argument == "validate-site-limits")
+        {
+            args.next();
+            return match (args.next(), args.next()) {
+                (Some(flag), None) if flag == "--help" || flag == "-h" => {
+                    Ok(Self::Help(site_limits::HELP))
+                }
+                (Some(path), None) => Ok(Self::ValidateSiteLimits(path.into())),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    site_limits::HELP,
+                )),
+            };
         }
         let (invoked, config) = Config::parse(args)?;
         if invoked == Invoked::Help {
@@ -72,6 +91,10 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Observe(config) => {
             runtime()?.block_on(gx_observe::observe(config))?;
+            return Ok(());
+        }
+        Command::ValidateSiteLimits(path) => {
+            site_limits::validate(&path)?;
             return Ok(());
         }
         Command::Simulation(invoked, config) => (invoked, config),

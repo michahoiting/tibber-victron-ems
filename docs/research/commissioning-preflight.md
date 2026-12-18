@@ -12,7 +12,7 @@ The table records the initial hardware checks. The [daylight power balance](#day
 | Multi RS | VictronConnect identifies Multi RS Smart 48/6000/100, product ID `0xA443`. Victron lists this as the dual-tracker Multi RS Solar 48/6000/100-450/100 (`PMR482602020`). The screen reports firmware v1.34 and bootloader v1.03. Remote Console also identifies the Multi RS over VE.Can and reports VRM Device Instance 40. The `multi` service answered on Modbus Unit 40. The operator confirmed the Multi RS is on L1, AC-out is unused and neither built-in PV tracker has panels connected. Both the console and FC03 showed AC Input 1 active and L1 AC-in and AC-out voltage. | — |
 | AC system | Unit 100 answered for `acsystem`. Local and aggregate ESS mode reads both returned mode 1. The supplied ESS screen confirms Optimized without BatteryLife, an ESS minimum SoC setting of 10% except during grid failure, and Dynamic ESS enabled. The follow-up screenshots show Dynamic ESS mode and status both Automatic with a 40% target SoC. The AC-system status reports External control while its ESS mode still shows Optimized without BatteryLife. These are separate fields. | Verify which control path is effective, its sign and scale, and its behavior during acquisition and release during commissioning. |
 | Grid meter | The supplied GX service screen identifies a VM-3P75CT, Unit 30. VictronConnect shows product ID `0xA1B1`, firmware v1.11 and bootloader v1.06. Remote Console also reports VE.Can, VRM Device Instance 30 and phase order L1–L2–L3. FC03 returned signed L1–L3 power on that service. Per-phase readings were consistent with the system grid readings at the observed operating point. The operator confirmed that the VM-3P75CT sits immediately downstream of the utility meter and measures all three phases. | Confirm CT orientation and phase labels against the installation wiring. |
-| Battery | Remote Console identifies the CAN-bus JK-BMS as product ID `0xB007` with firmware v19.26 and VRM Device Instance 512. The battery service answered on Modbus Unit 225. The battery settings show 48 V, 314 Ah, lithium (LiFePO4), and BMS control enabled. The live BMS reported voltage, current, temperature and SoC. | Pack wiring and approved operating envelope. |
+| Battery | Remote Console identifies the CAN-bus JK-BMS as product ID `0xB007` with firmware v19.26 and VRM Device Instance 512. The battery service answered on Modbus Unit 225. The battery settings show 48 V, 314 Ah, lithium (LiFePO4), and BMS control enabled. The live BMS reported voltage, current, temperature and SoC. | Pack wiring and validity of direct permission signals. |
 | AC PV | The supplied GX service list identifies a SolarEdge inverter, Unit 20. The operator confirmed its connection on L1 downstream of the VM-3P75CT. The position and L1 voltage read returned Modbus exception 0x0A during this observation. | Corroborate SolarEdge production telemetry during generation. |
 | Tibber Bridge | The Bridge is outside this read-only GX run. | Installed Bridge firmware and applicable provider scope for any intended test. |
 
@@ -40,17 +40,19 @@ The direct reads used Unit 20 registers 1058–1063 for SolarEdge power, Unit 30
 
 ## Observed settings and approved site limits
 
-| Field | Observed setting | Approval status |
+| Field | Observed setting | Operator-approved gateway limit |
 |---|---|---|
-| Maximum battery charging power and any additional current limit | Dynamic ESS planning shows 5 kW. The battery settings show a configured 100 A charge limit. | Pending installer-approved power and current limits |
-| Maximum battery discharging power and any additional current limit | Dynamic ESS planning shows 5 kW. The battery settings show a configured 100 A discharge limit. | Pending installer-approved power and current limits |
-| Maximum grid import and measurement scope | Dynamic ESS planning shows 17 kW import. Remote Console shows a 25.0 A grid-current limit. FC03 corroborates 25.0 A in both the AC Input 1 and energy-meter current-limit settings. The approved connection and phase scope remain pending. | Pending installer-approved value |
-| Export permission, maximum export and measurement scope | Dynamic ESS planning shows export enabled and 17 kW export. The connection and phase scope have yet to be verified. | Pending installer-approved decision and value |
-| Minimum and maximum operational SoC | The ESS screen shows a 10% minimum except during grid failure. The separate low-SoC shutdown option in the battery settings is off. The observed 40% Dynamic ESS target is a schedule value. | Pending installer-approved operating bounds |
-| Applicable grid code and protection settings | — | Pending installer record |
-| Approver, approval date and record reference | — | Pending |
+| Maximum battery charging power | Dynamic ESS planning shows 5 kW. The battery settings show a configured 100 A charge limit. | 5,000 W |
+| Maximum battery discharging power | Dynamic ESS planning shows 5 kW. The battery settings show a configured 100 A discharge limit. | 5,000 W |
+| Maximum net grid import | Dynamic ESS planning shows 17 kW import. FC03 and Remote Console show a 25.0 A configured current limit. | 25 A per phase at the VM-3P75CT |
+| Battery export and maximum net grid export | Dynamic ESS planning shows export enabled and 17 kW export. | Battery export allowed. Net export capped at 25 A per phase at the VM-3P75CT. |
+| Minimum and maximum operational SoC | The ESS screen shows a 10% minimum except during grid failure. The separate low-SoC shutdown option in the battery settings is off. The observed 40% Dynamic ESS target is a schedule value. | 10–100% |
+| Applicable grid code and protection settings | — | Installer record pending |
+| Basis for approval | — | Explicit approval from the site operator in the project conversation |
 
-The VRM screenshot identifies the Dynamic ESS operating mode as Green mode and shows 16 kWh of battery capacity for planning. The VRM panel explicitly scopes its import and export settings to Dynamic ESS schedules. The commissioning approval column therefore stays pending for the gateway and the GX-wide configuration.
+The operator confirmed a three-phase connection at 25 A per phase. At nominal 230 V phase-to-neutral, the three phases correspond to a combined 17.25 kVA, or approximately 17 kW at unity power factor. The gateway retains individual current limits in both directions. The configured battery power and SoC bounds are recorded separately from the GX, BMS and inverter limits.
+
+[config/site-limits.json](../../config/site-limits.json) records the approved settings. Validation is offline. Phase-aware enforcement and physical commissioning remain pending. VRM shows Green mode and 16 kWh planning capacity, and it scopes its import and export settings to Dynamic ESS schedules.
 
 ## GX charge-control settings
 
@@ -70,7 +72,7 @@ Shared Voltage Sense and Shared Temperature Sense are enabled. The temperature s
 | Modules blocking charge or discharge | 0 and 0 | 0 and 0 at 1304–1305 |
 | Direct charge and discharge permission flags | Separate flags were absent from the supplied screens | 0 and 0 at 1297–1298, ambiguous |
 
-The nonzero CAN-bus limits and zero module blocking counts corroborate the observed operating state. A charge request is a separate BMS signal from the permission to charge. The dedicated permission flags and alarm zeros remain unverified. A direct JK-BMS status capture or a documented validity check for the installed BMS is still needed before the gateway relies on these signals. The battery current limits, ESS minimum and VRM planning values remain separate from the pending approval record.
+The nonzero CAN-bus limits and zero module blocking counts corroborate the observed operating state. A charge request is a separate BMS signal from the permission to charge. The dedicated permission flags and alarm zeros remain unverified. A direct JK-BMS status capture or a documented validity check for the installed BMS is still needed before the gateway relies on these signals. The read-only battery current limits, ESS minimum and VRM planning values are operating evidence. The gateway configuration records the operator-approved caps.
 
 In the additional Remote Console screenshots, each displayed JK-BMS alarm is marked OK, including the charge and discharge overcurrent, temperature, internal fault and cell imbalance entries. This corroborates the displayed alarm state at that observation. The history page shows cumulative energy in both directions. The screens leave the individual charge and discharge permission bits and source freshness unverified.
 
@@ -92,8 +94,8 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 | Device topology | Partial | Meter placement and phase coverage, Multi RS and SolarEdge on L1, SolarEdge downstream of the meter, and unused Multi RS AC-out and PV trackers confirmed by the operator. CT orientation and phase labels remain pending. |
 | Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version pending. |
 | Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge service is screenshot evidence and its live probe was unavailable. |
-| BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Approved battery limits and validity of the direct permission signals remain pending. |
-| Site envelope | Blocked | VRM planning values, the 25.0 A configured AC limit, and the GX charge-control settings recorded. The approved measurement scope, import and export bounds, and grid/export policy remain pending. |
+| BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Operator-approved power and SoC limits are recorded. Validity of the direct permission signals remains pending. |
+| Site envelope | Partial | Operator-approved battery power, SoC, battery export and 25 A per-phase net import and export limits at the VM-3P75CT are recorded. Installer confirmation of grid code and protection settings remains pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
 | Exclusive control | Blocked | The follow-up screen shows Dynamic ESS in Automatic mode. Verify exclusive ownership and the status of any other controller for the proposed commissioning window. |
 | Native control | Not run | Candidate registers returned data. Physical control effects and release remain tests for 6.3. |
@@ -102,7 +104,7 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 | Capability record | Partial | Read access was observed for Multi RS and AC-system mode and candidate setpoint. Power response and release are commissioning evidence. |
 | Measurement validity | Blocked | Direct BMS permission bits and the validity of automated alarm reads remain unresolved. The GX alarm screen provides point-in-time corroboration. A near-idle sample showed signed battery power alongside an idle state and was flagged inconsistent. The daylight check corroborated SolarEdge production and the AC power balance. The daily-yield comparison remains pending. |
 | Refresh contract | Mock only | Task 6.1a verifies refresh and response against mock GX. Native timing remains pending. |
-| Operator approval | Read-only only | Separate explicit approval for supervised, bounded writes remains pending under task 6.3. |
+| Operator approval | Limits approved | Read-only checks were authorized. Supervised, bounded writes require separate explicit approval under task 6.3. |
 
 ## Read-only verification record
 

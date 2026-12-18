@@ -9,7 +9,7 @@ use crate::{
 };
 use core::num::NonZeroU32;
 use tibber_victron_ems_application::{
-    SiteLimits,
+    GridLimits, SiteLimits,
     control::{Controller, Feedback, PowerLimits, Release, Target, Tuning},
     dispatch::{
         DispatchLimits, DispatchStatus, Health, ReleaseRequired, Renewal, Tick, WriteError,
@@ -38,8 +38,10 @@ impl ControlledDispatch {
         let site = SiteLimits {
             max_charge_watts,
             max_discharge_watts,
-            max_grid_import_watts: 6000,
-            max_grid_export_watts: 6000,
+            grid: GridLimits::AggregatePower {
+                max_import_watts: 6000,
+                max_export_watts: 6000,
+            },
             min_charge_percent: plant.min_soc,
             max_charge_percent: plant.max_soc,
         };
