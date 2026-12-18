@@ -105,6 +105,8 @@ At 13:52 CET, the app's live **Status** showed **Charge ON** and **Discharge ON*
 
 At 13:54:55 CET, a separate read-only FC03 check on Unit 225 showed 52.19 V, −0.3 A and 23% SoC. CVL, CCL and DCL were 57.0 V, 125.6 A and 133.4 A. The service reported one module online, zero offline and zero modules blocking either direction. Registers 1297–1298 still returned 0/0, and the six alarm registers returned zero. At that snapshot the system service reported zero current and power and an Idle state. A subsequent `observe-gx` run showed −31 W and Discharging on the system service while the dedicated Unit 225 permission registers remained ambiguous zeros.
 
+A repeat observation on 18 December at 13:57 CET reproduced the low-power state difference. Five FC03 snapshots about two seconds apart showed GX system power at −20 W with state Idle in the first two snapshots, then −31 W with state Discharging in the next three. The JK-BMS measured −20 to −31 W and −0.4 to −0.6 A. The repeated `observe-gx` run flagged the −20 W/Idle combination as inconsistent. The two Modbus permissions stayed at 0/0, the six alarm words stayed zero, and no battery module reported blocking either direction. The reported CVL, CCL and DCL stayed at 57.0 V, 125.6 A and 133.4 A. This series confirms the observed behavior near idle. The state transition threshold and reason are unverified.
+
 The app screenshot and the FC03 checks were taken a few minutes apart. The screenshots in this set are from the JK app. A same-time comparison with GX alarm and battery status screens and verification of machine-readable permission, denial and stale-data behavior remain open. No settings were changed or Modbus writes performed.
 
 ## Preflight disposition
@@ -122,7 +124,7 @@ The app screenshot and the FC03 checks were taken a few minutes apart. The scree
 | Native fallback | Not run | Device-side timeout and recovery remain tests for supervised commissioning. |
 | Register provenance | Recorded | Pinned inputs and hashes recorded below. |
 | Capability record | Partial | Read access was observed for Multi RS and AC-system mode and candidate setpoint. Power response and release are commissioning evidence. |
-| Measurement validity | Blocked | Direct BMS permission bits and the validity of automated alarm reads remain unresolved. The GX alarm screen provides point-in-time corroboration. A near-idle sample showed signed battery power alongside an idle state and was flagged inconsistent. The daylight check corroborated SolarEdge production and the AC power balance. The SolarEdge counter advanced 30 Wh during the follow-up. The SolarEdge app confirms 3.77 kWh on 17 December. The matched daily comparison remains pending. |
+| Measurement validity | Blocked | Direct BMS permission bits and the validity of automated alarm reads remain unresolved. The GX alarm screen provides point-in-time corroboration. Repeated low-power samples showed −20 W with Idle, followed by −31 W with Discharging. The observer flagged the Idle samples as inconsistent. The daylight check corroborated SolarEdge production and the AC power balance. The SolarEdge counter advanced 30 Wh during the follow-up. The SolarEdge app confirms 3.77 kWh on 17 December. The matched daily comparison remains pending. |
 | Refresh contract | Mock only | Task 6.1a verifies refresh and response against mock GX. Native timing remains pending. |
 | Operator approval | Limits approved | Read-only checks were authorized. Supervised, bounded writes require separate explicit approval under task 6.3. |
 
