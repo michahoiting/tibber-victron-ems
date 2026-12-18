@@ -6,13 +6,62 @@ The supplied Tibber app firmware screen identifies model **TJH01** and firmware 
 
 ## Provider scope
 
-Reviewed 2026-12-17 for the Netherlands. Chapter 4 currently runs in local simulation only.
+Provider material was reviewed on 2026-12-17 for the Netherlands. The first operator-initiated Bridge capture is recorded below.
 
 - Tibber's Dutch Solis setup guide describes a Bridge paired with a Solis S5 or S6 hybrid inverter, an S2-WL-ST datalogger, and Standard Modbus TCP in CDAB byte order. That guide covers the supported hardware combination. Emulator pairing, local capture for this experiment, and supported test-account arrangements remain unconfirmed. [Dutch Solis setup guide](https://support.tibber.com/hc/nl/articles/51172391418897-Solis-omvormer-verbinden-met-Tibber-extra-stappen)
 - The Dutch app terms link to additional terms for smart-control Power-ups. The linked VPP terms cover device activation, availability for control, and exclusivity for activated devices. Review the applicable in-app terms again for the intended test scope before any real account or Bridge use. [App terms, sections 2 and 4](https://tibber.com/nl/voorwaarden/gebruiksvoorwaarden) · [Linked VPP terms](https://assets.ctfassets.net/zq85bj8o2ot3/45cHMvLGNDlOfiu3P27TFX/fee4d344598c9428e84c9df4a4a9707e/Dutch_Terms_Tibber_VPP_-_version_1.0.pdf)
 - Tibber's public support material ties battery Grid Rewards to Smart Control and describes eligibility in terms of supported, linked equipment. A successful discovery reply offers no eligibility evidence. This research scope excludes enrollment, market participation and rewards. Confirm with Tibber whether an authorized isolated test can remain outside those programs, especially if observing dispatch commands requires activating a Power-up. [Battery Grid Rewards support](https://support.tibber.com/hc/nl/articles/48376506129937-Grid-Rewards-voor-thuisbatterijen)
 
-The operator authorized Modbus packet logging and previously authorized read-only access to the Victron GX. Establish the applicable provider scope and obtain approval for the specific isolated Bridge test before involving the real Bridge or account. The simulator defaults to loopback. The [isolated EH1P mode](../../README.md#isolated-s6-eh1p-bridge-test) binds only the simulated Solis endpoint to the selected test address and filters connections by the configured Bridge source IP. Account, pairing and network changes were outside this pass.
+The operator authorized Modbus packet logging and previously authorized read-only access to the Victron GX. Establish the applicable provider scope and obtain approval for the specific isolated Bridge test before involving the real Bridge or account. The simulator defaults to loopback. The [isolated EH1P mode](../../README.md#isolated-s6-eh1p-bridge-test) binds only the simulated Solis endpoint to the selected test address and filters connections by the configured Bridge source IP. The operator initiated the local connection attempt described below. Further Bridge or account tests require the applicable provider scope and operator approval.
+
+## First installed Bridge capture
+
+On 2026-12-18, the operator tried to connect the installed TJH01 Bridge to the S6-EH1P candidate served by Linux gateway revision `45a12ac`. The Bridge firmware `2611.1.15` comes from the earlier app screenshot and was unverified during the capture. The Bridge connected to TCP port 502. The GX-facing client sent FC03 only. The gateway's Modbus frame log captured two Bridge TCP connections and 12 paired reads over approximately 2.54 seconds. Four reads returned data and eight returned `0x02` (illegal data address).
+
+The connection index and transaction ID are shown as `connection.transaction`. Timing is relative to the first logged request. All requests used Unit ID 1 and decimal PDU addresses. The raw journal remains local.
+
+| Exchange | Offset (ms) | Function | Start | Words | Gateway response |
+|---|---:|---|---:|---:|---|
+| 1.1 | 0 | FC04 | 35000 | 1 | Model code `2030` |
+| 1.2 | 4 | FC04 | 33004 | 15 | Synthetic S6-EH1P identity |
+| 2.1 | 1929 | FC04 | 33000 | 20 | `0x02` |
+| 2.2 | 1970 | FC04 | 33067 | 3 | `0x02` |
+| 2.3 | 2277 | FC04 | 34502 | 2 | Two zero capability words |
+| 2.4 | 2281 | FC04 | 35000 | 1 | Model code `2030` |
+| 2.5 | 2284 | FC03 | 43010 | 15 | `0x02` |
+| 2.6 | 2320 | FC03 | 43052 | 23 | `0x02` |
+| 2.7 | 2382 | FC03 | 43110 | 9 | `0x02` |
+| 2.8 | 2417 | FC03 | 43140 | 1 | `0x02` |
+| 2.9 | 2458 | FC03 | 43384 | 1 | `0x02` |
+| 2.10 | 2535 | FC03 | 43483 | 6 | `0x02` |
+
+The operator reported discovery failures before this recorded retry. The gateway answered the short model and identity reads. The app outcome for the recorded retry and the required responses remain unverified. The Bridge continued reading other blocks after the first exceptions. The session ended before recurring telemetry polls and contained only FC03 and FC04.
+
+### Gaps in the Rust gateway
+
+The Linux gateway uses the [Solis register bank](../../crates/protocol-solis/src/lib.rs) with dispatch registers hidden. The [Modbus responder](../../crates/protocol-modbus/src/server.rs) returns an exception for the whole read if a requested word is unavailable as an address. Consequently the 15-word identity succeeds on its own, while a wider request containing it can fail. The FC03 exceptions reflect the hidden holding bank. The read-only compatibility fix can add a dedicated readable projection without raising write authorization.
+
+The [Solis ESINV-33000ID protocol, version 3.5](https://oss.soliscloud.com/file/RS485_MODBUS%28ESINV-33000ID%29%20Hybrid%20Inverter.pdf) gives field definitions across several inverter variants. It describes 34502 and 34503 as the Remote Dispatch support marker and version. The effect of the zero replies on onboarding remains unverified. Applicability, values and compatibility with the actual EH1P and Bridge firmware still require verification.
+
+| Missing span | Evidence and implementation question |
+|---|---|
+| FC04 `33000–33019` | `33000–33003` and `33019` are absent in Rust. Solis describes model and version words followed by the serial field. Preserve the successful 15-word read while resolving the wider identity envelope and the final word. |
+| FC04 `33067–33069` | Solis documents a 16-bit apparent-power rating in 10 VA units, a regulatory revision, and an HMI subversion. The rating is separate from configured battery watts. The V2.1 comparison remains pinned. The V2.2 case provides a rating comparison for one word and the Bridge requested all three. |
+| FC03 `43010–43024` | Solis defines battery settings within the range, including charge and over-discharge SOC, forced-charge SOC and rated capacity. Identify the words that apply before mapping site limits or capacity. |
+| FC03 `43052–43074` | The earlier community capture used narrower reads near the endpoints. Solis documents meter/CT configuration near the end. The meaning and availability of the entire range remain open. |
+| FC03 `43110–43118` | Solis describes storage operating flags and battery settings in this range. Confirm the valid read-only representation for this profile, including gaps and model-specific fields. |
+| FC03 `43140` and `43384` | Solis describes meter type/location and inverter phase configuration. Verify the emulated meter representation and the single-phase inverter identity against the installation and the Bridge expectation. |
+| FC03 `43483–43488` | Solis describes AC-coupling and smart-load settings alongside SOC and aggregate import fields. The gateway's approved per-phase current limit has different semantics from an aggregate watt field. |
+
+### Implementation and verification plan
+
+Track implementation in [issue #24](https://github.com/michahoiting/tibber-victron-ems/issues/24). The sequence advances OpenSpec tasks 4.2, 4.3 and 4.5.
+
+1. **Reproduce the observed baseline.** Add a sanitized two-connection replay that preserves order, lengths, unit, transaction pairing and current responses. Reproduce the four replies and eight exceptions against the current profile. Keep the existing community and synthetic fixtures for their original inputs.
+2. **Resolve identification first.** Review the two failing FC04 spans against the vendor definition, the V2.1 baseline and the focused V2.2 rating case. Define each word's source and encoding, with explicit synthetic identity fields where supported. Add the smallest full spans with evidence, preserve the successful narrow replies, and test exact reply byte counts and discriminating values. Confirm the handling of regulatory revision before supplying a value.
+3. **Implement only verified FC03 readbacks.** Classify each requested word as applicable, reserved with a specified value, or unresolved. Keep the holding read projection independent from write access. Populate a field from site configuration only after confirming equivalent meaning and units. Treat unsupported spans as exceptions pending evidence. For an unresolved span needed by the Bridge, use manufacturer clarification or an authorized read-only reference capture before choosing a representation. Avoid padding the whole bank with zeroes.
+4. **Verify the patched profile on loopback.** Run the replay with fake endpoints. Cover the exact requested widths, unsupported addresses, invalid or stale values, and rejection of FC06 and FC16 without physical writes. Preserve zero dispatch capability during read-only onboarding. Run foundation checks and strict OpenSpec validation.
+5. **Repeat the Bridge test on the isolated simulator.** With applicable authorization, change one supported register group at a time and record the firmware, app result and first regular telemetry polls. Success means the setup advances into read-only telemetry with truthful values. If it stalls, record the remaining request or status condition and its evidence. Add later telemetry only when the Bridge requests it, including independent checks for signed power, byte or word order and stale/unavailable data. Dispatch and physical commissioning retain their existing gates.
 
 ## Comparison of pinned references
 
