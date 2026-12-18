@@ -22,15 +22,17 @@ The evidence supports a three-phase metering topology with one reported Multi RS
 
 | Field | Observed setting | Approval status |
 |---|---|---|
-| Maximum battery charging power and any additional current limit | Battery settings show a configured 100 A charge limit. | Pending installer-approved power and current limits |
-| Maximum battery discharging power and any additional current limit | Battery settings show a configured 100 A discharge limit. | Pending installer-approved power and current limits |
-| Maximum grid import and measurement scope | — | Pending installer-approved value |
-| Export permission, maximum export and measurement scope | — | Pending installer-approved decision and value |
+| Maximum battery charging power and any additional current limit | Dynamic ESS planning shows 5 kW. The battery settings show a configured 100 A charge limit. | Pending installer-approved power and current limits |
+| Maximum battery discharging power and any additional current limit | Dynamic ESS planning shows 5 kW. The battery settings show a configured 100 A discharge limit. | Pending installer-approved power and current limits |
+| Maximum grid import and measurement scope | Dynamic ESS planning shows 17 kW import. The connection and phase scope have yet to be verified. | Pending installer-approved value |
+| Export permission, maximum export and measurement scope | Dynamic ESS planning shows export enabled and 17 kW export. The connection and phase scope have yet to be verified. | Pending installer-approved decision and value |
 | Minimum and maximum operational SoC | The ESS screen shows a 10% minimum except during grid failure. The separate low-SoC shutdown option in the battery settings is off. | Pending installer-approved operating bounds |
 | Applicable grid code and protection settings | — | Pending installer record |
 | Approver, approval date and record reference | — | Pending |
 
-The BMS returned nonzero dynamic ceilings and ambiguous zero charge/discharge permission and alarm fields. The preflight keeps those runtime observations, the configured current limits and the ESS minimum separate from the pending approval record.
+The VRM screenshot identifies the Dynamic ESS operating mode as Green mode and shows 16 kWh of battery capacity for planning. The VRM panel explicitly scopes its import and export settings to Dynamic ESS schedules. The commissioning approval column therefore stays pending for the gateway and the GX-wide configuration.
+
+The BMS returned nonzero dynamic ceilings and ambiguous zero charge/discharge permission and alarm fields. The preflight keeps those runtime observations, the battery current limits, ESS minimum and VRM planning values separate from the pending approval record.
 
 ## Preflight disposition
 
@@ -40,7 +42,7 @@ The BMS returned nonzero dynamic ceilings and ambiguous zero charge/discharge pe
 | Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version and current BMS version confirmation pending. |
 | Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge service is screenshot evidence and its live probe was unavailable. |
 | BMS envelope | Blocked | Approved battery limits and independently verified BMS permissions remain pending. |
-| Site envelope | Blocked | Approved limits and grid/export policy remain pending. |
+| Site envelope | Blocked | VRM planning values recorded. GX-wide limits, grid/export policy and installer approval remain pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
 | Exclusive control | Blocked | The ESS screen shows Dynamic ESS enabled. Verify exclusive ownership and the status of any other controller for the proposed commissioning window. |
 | Native control | Not run | Candidate registers returned data. Physical control effects and release remain tests for 6.3. |
