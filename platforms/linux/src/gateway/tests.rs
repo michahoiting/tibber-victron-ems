@@ -248,9 +248,10 @@ async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
             .collect::<Vec<_>>();
         match address {
             33000 => {
+                assert_eq!(&words[..4], &[0, 0x0F, 0x4F, 0]);
                 assert_eq!(&pdu[10..42], &padded);
             }
-            33067 => assert_eq!(words, [600, 0, 0]),
+            33067 => assert_eq!(words, [600, 0, 0x03]),
             35000 => assert_eq!(words, [2030]),
             43010 => {
                 assert_eq!(&words[..2], &[100, 10]);
@@ -269,7 +270,7 @@ async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
 
     wait_for_soc(&mut bridge, &[4, 2, 0, 63]).await;
     for (address, count, expected) in [
-        (33021, 1, vec![4, 2, 0, 0]),
+        (33021, 1, vec![4, 2, 0, 0xA2]),
         (33029, 2, vec![4, 4, 0, 0, 46, 155]),
         (33035, 1, vec![4, 2, 0, 0]),
         (33121, 1, vec![4, 2, 0, 0]),

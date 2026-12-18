@@ -227,8 +227,12 @@ impl SimulationRegisters {
         let config = self.eh1p_readback.ok_or(Exception::IllegalAddress)?;
         let unavailable = Exception::GatewayTargetUnavailable;
         match address {
-            // Synthetic identity extensions and protocol metadata.
-            33000..=33003 | 33019 | 33021 | 33068..=33069 => Ok(0),
+            // Synthetic firmware values initialized by the pinned Node-RED flow.
+            33001 => Ok(0x0F), // DSP major
+            33002 => Ok(0x4F), // HMI major
+            33021 => Ok(0xA2), // DSP subversion
+            33069 => Ok(0x03), // HMI subversion
+            33000 | 33003 | 33019 | 33068 => Ok(0),
             33029..=33030 => {
                 let kwh = self.fresh_telemetry()?.lifetime_pv_kwh.ok_or(unavailable)?;
                 Ok(encode_u32(kwh)[usize::from(address - 33029)])
