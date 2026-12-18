@@ -4,6 +4,8 @@
 
 ## Installed equipment and logical topology
 
+The table records the initial hardware checks. The [daylight power balance](#daylight-power-balance) follows up on the SolarEdge power reading.
+
 | Item | Evidence | Still to confirm |
 |---|---|---|
 | Cerbo GX | Operator identified the hardware as Cerbo GX. Unit 100 returned Venus OS v3.86 from the system firmware registers. | — |
@@ -11,7 +13,7 @@
 | AC system | Unit 100 answered for `acsystem`. Local and aggregate ESS mode reads both returned mode 1. The supplied ESS screen confirms Optimized without BatteryLife, an ESS minimum SoC setting of 10% except during grid failure, and Dynamic ESS enabled. The follow-up screenshots show Dynamic ESS mode and status both Automatic with a 40% target SoC. The AC-system status reports External control while its ESS mode still shows Optimized without BatteryLife. These are separate fields. | Verify which control path is effective, its sign and scale, and its behavior during acquisition and release during commissioning. |
 | Grid meter | The supplied GX service screen identifies a VM-3P75CT, Unit 30. VictronConnect shows product ID `0xA1B1`, firmware v1.11 and bootloader v1.06. Remote Console also reports VE.Can, VRM Device Instance 30 and phase order L1–L2–L3. FC03 returned signed L1–L3 power on that service. Per-phase readings were consistent with the system grid readings at the observed operating point. The operator confirmed that the VM-3P75CT sits immediately downstream of the utility meter and measures all three phases. | Confirm CT orientation and phase labels against the installation wiring. |
 | Battery | Remote Console identifies the CAN-bus JK-BMS as product ID `0xB007` with firmware v19.26 and VRM Device Instance 512. The battery service answered on Modbus Unit 225. The battery settings show 48 V, 314 Ah, lithium (LiFePO4), and BMS control enabled. The live BMS reported voltage, current, temperature and SoC. | Pack wiring and approved operating envelope. |
-| AC PV | The supplied GX service list identifies a SolarEdge inverter, Unit 20. The operator confirmed its connection on L1 downstream of the VM-3P75CT. The wide power registers returned 143–147 W on L1 during the daylight check. The position and legacy 16-bit L1 power registers returned exception 0x0A. | Confirm daily yield and CT orientation during commissioning. |
+| AC PV | The supplied GX service list identifies a SolarEdge inverter, Unit 20. The operator confirmed its connection on L1 downstream of the VM-3P75CT. The position and L1 voltage read returned Modbus exception 0x0A during this observation. | Corroborate SolarEdge production telemetry during generation. |
 | Tibber Bridge | The Bridge is outside this read-only GX run. | Installed Bridge firmware and applicable provider scope for any intended test. |
 
 VictronConnect exposes the installed Multi RS model and firmware in [Product info](https://www.victronenergy.com/media/pg/Multi_RS_Solar/en/victronconnect-setup%2C-configuration-and-operation.html#product-info). The product code distinguishes the tracker generations in the [Victron RS firmware changelog](https://communityarchive.victronenergy.com/storage/attachments/multi-rs-inverter-rs-and-mppt-rs-firmware-changelo.pdf#page=1).
@@ -20,7 +22,7 @@ The operator confirmed a three-phase measurement boundary immediately downstream
 
 ## Daylight power balance
 
-On 18 December 2026 at 10:11 CET, six read-only FC03 snapshots compared the SolarEdge, the VM-3P75CT, the Multi RS and the GX system report. Each snapshot took 4–103 ms, with about 0.65 s between snapshots. Device updates are asynchronous. Direct SolarEdge power and the GX grid-side AC PV report both showed 143–147 W on L1, with zero readings on L2 and L3. GX system DC PV returned zero throughout.
+On 18 December 2026 at 10:11 CET, six read-only FC03 snapshots compared the SolarEdge, the VM-3P75CT, the Multi RS and the GX system report. Each snapshot took 4–103 ms, with about 0.65 s between snapshots. Device updates are asynchronous. Direct SolarEdge power and the GX grid-side AC PV report both showed 143–147 W on L1, with zero readings on L2 and L3. GX system DC PV returned zero throughout. The SolarEdge position and legacy 16-bit L1 power reads still returned exception 0x0A. The wide power mapping succeeded.
 
 The VM-3P75CT measures net grid exchange. For the configured AC input-only load topology, estimate household AC load by adding signed meter power and direct SolarEdge power, then subtracting signed Multi RS AC input power. Meter import is positive. Multi RS AC input power goes negative when it supplies the AC bus. Battery DC power does not enter this AC balance.
 
@@ -89,7 +91,7 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 |---|---|---|
 | Device topology | Partial | Meter placement and phase coverage, Multi RS and SolarEdge on L1, SolarEdge downstream of the meter, and unused Multi RS AC-out and PV trackers confirmed by the operator. CT orientation and phase labels remain pending. |
 | Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version pending. |
-| Services | Partial | System, Multi RS, AC-system, meter and BMS replied. The SolarEdge wide power mapping replied during generation. The position probe remains unavailable. |
+| Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge service is screenshot evidence and its live probe was unavailable. |
 | BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Approved battery limits and validity of the direct permission signals remain pending. |
 | Site envelope | Blocked | VRM planning values, the 25.0 A configured AC limit, and the GX charge-control settings recorded. The approved measurement scope, import and export bounds, and grid/export policy remain pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
