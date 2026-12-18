@@ -1,5 +1,9 @@
 # Tibber Bridge interoperability research
 
+## Installed Bridge
+
+The supplied Tibber app firmware screen identifies model **TJH01** and firmware **2611.1.15**. The status screen shows **Online** and a good Wi-Fi connection. The app groups EH3P, EH1P and EA1P under **Solis S6** on the model-selection screen. The exact Solis wire profile for the gateway remains to be verified with an authorized request and reply trace. Record the firmware again at the time of capture to account for automatic updates.
+
 ## Provider scope
 
 Reviewed 2026-12-17 for the Netherlands. Chapter 4 currently runs in local simulation only.
