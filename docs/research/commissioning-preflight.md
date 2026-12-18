@@ -16,7 +16,7 @@
 
 VictronConnect exposes the installed Multi RS model and firmware in [Product info](https://www.victronenergy.com/media/pg/Multi_RS_Solar/en/victronconnect-setup%2C-configuration-and-operation.html#product-info). The product code distinguishes the tracker generations in the [Victron RS firmware changelog](https://communityarchive.victronenergy.com/storage/attachments/multi-rs-inverter-rs-and-mppt-rs-firmware-changelo.pdf#page=1).
 
-The evidence supports a three-phase metering topology with one reported Multi RS on L1. The installer record still needs to identify the meter boundary, AC input source and protected AC-out circuits, and the AC and DC PV paths. Those details determine which readings are valid inputs to power-balance verification.
+The evidence supports a three-phase metering topology with one reported Multi RS on L1. The installer record still needs to identify the meter boundary, AC input source and protected AC-out circuits, and the AC and DC PV paths. Those details determine which readings are valid inputs to power-balance verification. The supplied GX **AC system** configuration identifies AC Input 1 as Grid, AC Input 2 as unavailable and the configured AC load location as AC input only. Grid failure monitoring is enabled. This establishes the GX configuration. Confirm the physical meter boundary, AC-out circuit inventory and PV wiring separately.
 
 ## Observed settings and approved site limits
 
@@ -32,6 +32,12 @@ The evidence supports a three-phase metering topology with one reported Multi RS
 
 The VRM screenshot identifies the Dynamic ESS operating mode as Green mode and shows 16 kWh of battery capacity for planning. The VRM panel explicitly scopes its import and export settings to Dynamic ESS schedules. The commissioning approval column therefore stays pending for the gateway and the GX-wide configuration.
 
+## GX charge-control settings
+
+The supplied GX **Charge Control** screens show DVCC enabled and JK-BMS explicitly selected as the controlling BMS. The optional GX-wide charge-current limiter is off. The managed-battery charge-voltage limiter is enabled at 56.8 V. This is the configured GX override to record alongside the BMS-reported 57.0 V CVL. The effective charging voltage was outside this screenshot check.
+
+Shared Voltage Sense and Shared Temperature Sense are enabled. The temperature sensor is selected automatically and the GX identifies the CAN-bus JK-BMS as the sensor in use. Shared Current Sense is enabled in the settings, with the displayed runtime status **Disabled (external control)**.
+
 ## BMS operating evidence
 
 | Check | Remote Console | Follow-up FC03 on Unit 225 |
@@ -45,6 +51,8 @@ The VRM screenshot identifies the Dynamic ESS operating mode as Green mode and s
 | Direct charge and discharge permission flags | Separate flags were absent from the supplied screens | 0 and 0 at 1297–1298, ambiguous |
 
 The nonzero CAN-bus limits and zero module blocking counts corroborate the observed operating state. A charge request is a separate BMS signal from the permission to charge. The dedicated permission flags and alarm zeros remain unverified. A direct JK-BMS status capture or a documented validity check for the installed BMS is still needed before the gateway relies on these signals. The battery current limits, ESS minimum and VRM planning values remain separate from the pending approval record.
+
+In the additional Remote Console screenshots, each displayed JK-BMS alarm is marked OK, including the charge and discharge overcurrent, temperature, internal fault and cell imbalance entries. This corroborates the displayed alarm state at that observation. The history page shows cumulative energy in both directions. The screens leave the individual charge and discharge permission bits and source freshness unverified.
 
 ### Read-only permission cross-check
 
@@ -64,15 +72,15 @@ The gateway retains the ambiguous quality for the two zero bits. A different aut
 | Device topology | Partial | Multi RS variant and logical services recorded above. Physical wiring confirmation pending. |
 | Firmware | Partial | Live GX version and screenshot-reported Multi RS, meter and BMS versions recorded. Bridge version pending. |
 | Services | Partial | System, Multi RS, AC-system, meter and BMS replied. SolarEdge service is screenshot evidence and its live probe was unavailable. |
-| BMS envelope | Blocked | CAN limits and module counts corroborated. Approved battery limits and a validity check for dedicated permission flags and alarms remain pending. |
-| Site envelope | Blocked | VRM planning values and the 25.0 A configured AC limit recorded. The approved measurement scope, import and export bounds, and grid/export policy remain pending. |
+| BMS envelope | Blocked | CAN limits and module counts corroborated. DVCC selects JK-BMS and the GX alarm screen showed OK. Approved battery limits and validity of the direct permission signals remain pending. |
+| Site envelope | Blocked | VRM planning values, the 25.0 A configured AC limit, and the GX charge-control settings recorded. The approved measurement scope, import and export bounds, and grid/export policy remain pending. |
 | Provider scope | Pending | See the [Bridge interoperability evidence](bridge-interoperability.md). |
 | Exclusive control | Blocked | The follow-up screen shows Dynamic ESS in Automatic mode. Verify exclusive ownership and the status of any other controller for the proposed commissioning window. |
 | Native control | Not run | Candidate registers returned data. Physical control effects and release remain tests for 6.3. |
 | Native fallback | Not run | Device-side timeout and recovery remain tests for supervised commissioning. |
 | Register provenance | Recorded | Pinned inputs and hashes recorded below. |
 | Capability record | Partial | Read access was observed for Multi RS and AC-system mode and candidate setpoint. Power response and release are commissioning evidence. |
-| Measurement validity | Blocked | BMS permission and alarm zeros remain ambiguous. A near-idle sample showed signed battery power alongside an idle state and was flagged inconsistent. Zero PV readings leave daylight measurement coverage open. |
+| Measurement validity | Blocked | Direct BMS permission bits and the validity of automated alarm reads remain unresolved. The GX alarm screen provides point-in-time corroboration. A near-idle sample showed signed battery power alongside an idle state and was flagged inconsistent. Zero PV readings leave daylight measurement coverage open. |
 | Refresh contract | Mock only | Task 6.1a verifies refresh and response against mock GX. Native timing remains pending. |
 | Operator approval | Read-only only | Separate explicit approval for supervised, bounded writes remains pending under task 6.3. |
 
