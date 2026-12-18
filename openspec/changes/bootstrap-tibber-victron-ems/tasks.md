@@ -75,6 +75,7 @@ Chapter 5 was completed by PR #7. Reuse its controller, simulated dispatch path 
 - [ ] RIC-T02 Create headless Node-RED harness on Linux; mock physical I/O, persistence and clock; prove loopback isolation (RIC-003).
 - [ ] RIC-T03 Extract golden vectors from reference behavior, separately labeled from captured and existing synthetic fixtures (RIC-005).
 - [ ] RIC-T04 Compare FC03/04/06/16 identity, telemetry, exceptions and framing against Rust; report mismatches (RIC-004).
+  - Compare [register 33067](../../../docs/research/node-red-reference.md#v22-comparison-case-for-register-33067) with FC03 and FC04 using V2.1 as the baseline and V2.2 as a supplementary case. Exercise the unset and configured ratings and record the Rust exception separately.
 - [ ] RIC-T05 Compare dispatch storage, atomicity, enable, flags, lease and truthful status; add intentional-deviation regression tests using the existing chapter 5 state machine (RIC-006, RIC-008).
 - [ ] RIC-T06 Compare existing chapter 5 feed-forward and PI trajectories with deterministic inputs and safe constraints; document differences, do not transplant tuning (RIC-007).
 - [ ] RIC-T07 Verify Multi RS adapter assumptions and integrated MPPT counting in mock GX tests; coordinate with chapter 6.1/6.1a (RIC-009).
