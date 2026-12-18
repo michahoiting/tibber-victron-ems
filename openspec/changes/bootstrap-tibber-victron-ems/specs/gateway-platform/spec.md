@@ -15,6 +15,17 @@ The gateway SHALL run on a Linux host and provide the local Solis Modbus TCP end
 - **WHEN** the configured Linux gateway starts
 - **THEN** it exposes the local Solis endpoint and connects to the configured GX endpoint
 
+#### Scenario: S6-EH1P gateway starts in observation mode
+
+- **WHEN** the operator starts the Linux gateway with an explicit native GX endpoint
+- **THEN** it polls GX with FC03 and serves fresh telemetry through the Solis candidate, or reports it unavailable
+- **AND** the Solis listener rejects dispatch writes and the write gate stays closed
+
+#### Scenario: Isolated dispatch over TCP
+
+- **WHEN** a test Bridge submits an atomic candidate command and the loopback GX fixture is explicitly armed
+- **THEN** the test verifies the native settings readback, measured battery response, unchanged refresh and confirmed release on lease expiry while the Bridge is silent
+
 ### Requirement: Portable core
 
 The domain and protocol logic SHALL be usable without an operating-system dependency, with clock, network, logging and persistence supplied by platform adapters.

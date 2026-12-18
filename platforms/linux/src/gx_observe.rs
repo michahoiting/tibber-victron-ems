@@ -140,7 +140,7 @@ impl Config {
     }
 }
 
-fn validate_endpoint(endpoint: SocketAddr) -> io::Result<()> {
+pub(crate) fn validate_endpoint(endpoint: SocketAddr) -> io::Result<()> {
     let ip = match endpoint.ip() {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
         ip => ip,
@@ -157,7 +157,7 @@ fn validate_endpoint(endpoint: SocketAddr) -> io::Result<()> {
     Ok(())
 }
 
-fn unit_number(value: &str) -> io::Result<u8> {
+pub(crate) fn unit_number(value: &str) -> io::Result<u8> {
     value
         .parse()
         .map_err(|_| invalid("Unit ID must be between 0 and 255"))

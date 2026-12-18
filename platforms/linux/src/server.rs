@@ -168,32 +168,66 @@ pub async fn handle_connections(
     allowed_peer: Option<Ipv4Addr>,
     log_modbus_frames: bool,
 ) -> io::Result<()> {
+    serve_endpoint(
+        listener,
+        endpoint,
+        slots,
+        allowed_peer,
+        log_modbus_frames,
+        move || {
+            let simulation = Arc::clone(&simulation);
+            let fault = if endpoint == Endpoint::Gx {
+                simulation
+                    .lock()
+                    .expect("simulation mutex")
+                    .plant
+                    .gx_fault()
+            } else {
+                GxFault::None
+            };
+            (fault, move |request: &Adu| {
+                simulation
+                    .lock()
+                    .expect("simulation mutex")
+                    .respond(endpoint, request)
+            })
+        },
+    )
+    .await
+}
+
+pub async fn serve_endpoint<F, R>(
+    listener: TcpListener,
+    endpoint: Endpoint,
+    slots: Arc<Semaphore>,
+    allowed_peer: Option<Ipv4Addr>,
+    log_modbus_frames: bool,
+    new_handler: F,
+) -> io::Result<()>
+where
+    F: Fn() -> (GxFault, R),
+    R: FnMut(&Adu) -> Adu + Send + 'static,
+{
+    let label = match endpoint {
+        Endpoint::Solis => "solis",
+        Endpoint::Gx => "fake-gx",
+    };
     loop {
         let (socket, peer) = listener.accept().await?;
         if allowed_peer.is_some_and(|allowed| peer.ip() != IpAddr::V4(allowed)) {
-            debug!("Connection rejected by Bridge test peer filter");
+            debug!("Connection rejected by Bridge peer filter");
             continue;
         }
         let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
             debug!("Connection limit reached endpoint={endpoint:?}");
-            drop(socket);
             continue;
         };
-        let simulation = Arc::clone(&simulation);
-        let fault = simulation
-            .lock()
-            .expect("simulation mutex")
-            .plant
-            .gx_fault();
-        let label = match endpoint {
-            Endpoint::Solis => "solis",
-            Endpoint::Gx => "fake-gx",
-        };
+        let (fault, handler) = new_handler();
         let frames = FrameLog::new(log_modbus_frames, label, &socket);
         tokio::spawn(async move {
             let _permit = permit;
             if let Err(error) =
-                handle_client(socket, endpoint, &simulation, fault, IO_TIMEOUT, &frames).await
+                handle_client(socket, endpoint, fault, IO_TIMEOUT, &frames, handler).await
             {
                 debug!("Connection closed endpoint={endpoint:?}: {error}");
             }
@@ -204,12 +238,12 @@ pub async fn handle_connections(
 async fn handle_client(
     mut socket: TcpStream,
     endpoint: Endpoint,
-    simulation: &Mutex<Simulation>,
     fault: GxFault,
     time_limit: Duration,
     frames: &FrameLog,
+    mut handler: impl FnMut(&Adu) -> Adu,
 ) -> io::Result<()> {
-    if endpoint == Endpoint::Gx && fault == GxFault::Disconnect {
+    if fault == GxFault::Disconnect {
         debug!("Simulating a GX disconnection");
         return Ok(());
     }
@@ -238,15 +272,12 @@ async fn handle_client(
                 break;
             };
             frames.record(Direction::Rx, &frame);
-            if endpoint == Endpoint::Gx && fault == GxFault::Timeout {
+            if fault == GxFault::Timeout {
                 debug!("Simulating a GX response timeout");
                 sleep(time_limit).await;
                 return Ok(());
             }
-            let response = simulation
-                .lock()
-                .expect("simulation mutex")
-                .respond(endpoint, &frame);
+            let response = handler(&frame);
             let request = frame.pdu();
             let address = request
                 .get(1..3)
@@ -635,10 +666,10 @@ mod tests {
             let handler = handle_client(
                 socket,
                 Endpoint::Gx,
-                &simulation,
                 fault,
                 Duration::from_millis(20),
                 &frames,
+                |request| simulation.lock().unwrap().respond(Endpoint::Gx, request),
             );
             let receive = async {
                 if fault == GxFault::UnavailableTelemetry {

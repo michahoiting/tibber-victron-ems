@@ -227,6 +227,10 @@ pub struct PvTelemetry {
     pub today_wh: Sample<u32>,
 }
 
+pub fn system_dc_pv_watts(block: &Block<1>) -> Sample<u16> {
+    block.sample::<u16, _>(Kind::System, 850, |watts| Some(watts as u16))
+}
+
 pub fn pv(
     system: &Block<1>,
     multi: &Block<1>,
@@ -248,7 +252,7 @@ pub fn pv(
         };
     }
     PvTelemetry {
-        system_dc_watts: system.sample::<u16, _>(Kind::System, 850, |v| Some(v as u16)),
+        system_dc_watts: system_dc_pv_watts(system),
         multi_watts: multi.sample::<u16, _>(Kind::Multi, 4540, |v| Some(v as u16)),
         tracker_watts,
         today_wh: daily
