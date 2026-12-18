@@ -53,6 +53,25 @@ The [Solis ESINV-33000ID protocol, version 3.5](https://oss.soliscloud.com/file/
 | FC03 `43140` and `43384` | Solis describes meter type/location and inverter phase configuration. Verify the emulated meter representation and the single-phase inverter identity against the installation and the Bridge expectation. |
 | FC03 `43483–43488` | Solis describes AC-coupling and smart-load settings alongside SOC and aggregate import fields. The gateway's approved per-phase current limit has different semantics from an aggregate watt field. |
 
+### Coverage against the V2.3 reference
+
+The [V2.3 register map](https://github.com/pieterjanvz/victron-solis-modbus/blob/2fe4dd8ffe84c8be67eac30d33d61b5416082297/register-map.md) describes the FC03/FC04 shared map and the zero fallback. The [flow at the same revision](https://github.com/pieterjanvz/victron-solis-modbus/blob/2fe4dd8ffe84c8be67eac30d33d61b5416082297/victron-solis-modbus.json) confirms both behaviors through its read handler. For 33067, the map lists a fixed 32-bit zero, while the flow returns one configured 16-bit word in 10 VA units. This matches the manufacturer field width and the existing V2.2 comparison. The flow has no dedicated value for 33068. V2.1 remains the comparison baseline.
+
+The eight failed reads contain 63 word occurrences missing from the deployed Rust register bank. With empty virtual storage, the V2.3 flow explicitly supplies 10 of those words and returns zero for the other 53.
+
+| Bridge request | Missing in Rust | Fields explicitly supplied by V2.3 | V2.3 fallback words |
+|---|---|---|---:|
+| FC04 `33000–33019` | `33000–33003`, `33019` | All five | 0 |
+| FC04 `33067–33069` | All three | `33067`, `33069` | 1 |
+| FC03 `43010–43024` | Whole span | `43010`, `43011`, `43019` | 12 |
+| FC03 `43052–43074` | Whole span | — | 23 |
+| FC03 `43110–43118` | Whole span | — | 9 |
+| FC03 `43140` | One word | — | 1 |
+| FC03 `43384` | One word | — | 1 |
+| FC03 `43483–43488` | Whole span | — | 6 |
+
+Outside those startup reads, the reference explicitly serves additional fields at `33021`, `33029–33030`, `33035` (fixed zero), `33121`, `33135`, and `33140–33141`. None appeared in the captured retry. The reference also exposes its virtual Remote Dispatch bank and reports its capability/version at `34502–34503`. The current Rust gateway returns two zero capability words in observation mode. The captured retry provides no evidence to enable that feature.
+
 ### Implementation and verification plan
 
 Track implementation in [issue #24](https://github.com/michahoiting/tibber-victron-ems/issues/24). The sequence advances OpenSpec tasks 4.2, 4.3 and 4.5.
