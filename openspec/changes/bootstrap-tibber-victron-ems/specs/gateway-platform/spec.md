@@ -2,32 +2,27 @@
 
 ## Purpose
 
-Provide a locally deployed gateway with equivalent functional behavior on Linux and ESP32-C6, without coupling energy control to a specific runtime.
+Provide a local Linux gateway with separate Tibber Bridge and Victron GX Modbus TCP connections and a portable protocol and control core.
 
 ## ADDED Requirements
 
-### Requirement: Supported deployment targets
+### Requirement: Linux deployment
 
-The gateway SHALL support a Linux development workstation as a full temporary operational target and ESP32-C6 as the final standalone embedded target.
+The gateway SHALL run on a Linux host and provide the local Solis Modbus TCP endpoint and the native GX Modbus TCP client.
 
 #### Scenario: Linux operation
 
 - **WHEN** the configured Linux gateway starts
 - **THEN** it exposes the local Solis endpoint and connects to the configured GX endpoint
 
-#### Scenario: Embedded operation
-
-- **WHEN** the ESP32-C6 build is commissioned
-- **THEN** it provides the same approved protocol and safety behavior over Wi-Fi without a Linux host
-
 ### Requirement: Portable core
 
 The domain and protocol logic SHALL be usable without an operating-system dependency, with clock, network, logging and persistence supplied by platform adapters.
 
-#### Scenario: Native and embedded builds
+#### Scenario: Standalone core build
 
-- **WHEN** the shared core is compiled for both supported targets
-- **THEN** it does not require Linux sockets, Tokio or filesystem APIs
+- **WHEN** the shared core is compiled for the portable build check
+- **THEN** it builds without operating-system APIs
 
 ### Requirement: Safe configuration
 
@@ -60,7 +55,7 @@ The gateway SHALL support an independent IP endpoint with configurable TCP port 
 
 ### Requirement: Bounded operation
 
-Both targets SHALL bound connections, request buffers, telemetry history and diagnostic queues.
+The gateway SHALL bound connections, request buffers, telemetry history and diagnostic queues.
 
 #### Scenario: Resource pressure
 

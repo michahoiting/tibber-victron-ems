@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Read Victron GX telemetry and provide an explicitly commissioned Multi RS Solar 48/6000 control adapter, including integrated solar charging.
+Read Victron GX telemetry and provide an explicitly commissioned Multi RS Solar 48/6000 control adapter, for the installed topology and verified Bridge profile.
 
 ## ADDED Requirements
 
@@ -44,19 +44,14 @@ The observer SHALL report GX firmware, signed Multi RS L1 AC input and output po
 - **THEN** the observer reports its L1–L3 power and observation quality separately from GX system DC PV and Multi RS tracker measurements
 - **AND** an unavailable AC PV read reports missing values without discarding the other observations
 
-### Requirement: Integrated MPPT telemetry
+### Requirement: PV power coverage
 
-The adapter SHALL support the integrated Multi RS PV total, available tracker-level power and daily energy readings without double counting system PV.
+The adapter SHALL distinguish available AC and DC PV power when forming the controller or Bridge telemetry and count each source once.
 
 #### Scenario: Integrated PV included
 
 - **WHEN** system DC PV already contains the Multi RS production
 - **THEN** the adapter uses one authoritative total and does not add the same tracker powers again
-
-#### Scenario: Daily yield
-
-- **WHEN** the verified Multi RS daily yield register reports 12.3 kWh
-- **THEN** the gateway publishes 12.3 kWh with the correct daily period
 
 ### Requirement: Profile-specific control
 

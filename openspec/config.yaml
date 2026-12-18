@@ -1,8 +1,8 @@
 schema: spec-driven
 context: |
-  Project: Tibber Battery EMS, a local Rust gateway between a Tibber Bridge and Victron GX.
-  Greenfield: no implemented behavior is assumed. Multi RS Solar 48/6000 with integrated MPPT first.
-  Linux development workstation is the full temporary operational target; ESP32-C6 is the final embedded target.
+  Project: a local Linux Rust gateway from a Tibber Bridge using the Solis battery-inverter Modbus TCP interface to a Victron Cerbo GX and Multi RS Solar 48/6000 using native GX Modbus TCP.
+  Deliver the verified Bridge profile, required telemetry and bounded dispatch for one commissioned installation.
+  Defer the ESP32-C6 port, full Node-RED harness, historical PV yield reconciliation and alternative control transports.
   Use hexagonal architecture, one inbound port per use case, meaningful method names, domain-specific services and explicit outbound ports.
   Keep domain and protocol logic portable and no_std-capable; isolate runtime, networking, persistence and clocks.
   Default is observation/simulation; no physical writes without operator authorization and commissioning gates.

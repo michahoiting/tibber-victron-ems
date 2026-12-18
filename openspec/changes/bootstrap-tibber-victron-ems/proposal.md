@@ -6,30 +6,24 @@ Tibber Bridge does not have confirmed official support for the target Victron Mu
 
 ## What Changes
 
-- Introduce an experimental Rust gateway exposing a Solis-compatible Modbus TCP endpoint and reading Victron GX via native Modbus TCP.
-- Prioritize Multi RS Solar 48 V / 6000 VA with integrated MPPT; use a Linux development workstation as the complete temporary operational platform, then migrate to ESP32-C6.
-- Add telemetry translation, a leased Remote Dispatch state machine, bounded battery feedback control and explicit physical-write gating.
-- Add a simulator, protocol research database, diagnostics, repeatable tests and hardware commissioning evidence.
-- Generate type-safe Victron register metadata from pinned official sources; validate generator output, exceptional mappings and installed capabilities independently.
-- Use official AC-system aggregation/control behavior as the basis for Multi RS capability checks and keepalive; retain PowerGuard, inverter power and battery discharge strategies as research-only extensions.
-- Preserve native GX access for monitoring; do not allow simultaneous battery control by evcc, Dynamic ESS or other controllers.
-- Keep official Tibber support, Grid Rewards, MultiPlus-II/Quattro and direct inverter power control out of the initial implementation scope until separately verified or proposed.
+- Deliver one local Rust gateway on Linux. It exposes the Solis battery-inverter Modbus TCP interface to Tibber Bridge and connects to the installed Cerbo GX and Multi RS Solar 48/6000 through native GX Modbus TCP.
+- Implement the identity, telemetry and Remote Dispatch behavior required by the verified Bridge profile. Keep the existing simulator, replay fixtures, pinned register metadata and CLI diagnostics to support verification.
+- Enforce the approved site and BMS limits, verify the actual battery response and confirm safe release and native fallback. Keep physical control gated on local arming, exclusive ownership and commissioning evidence.
+- Defer the ESP32-C6 port, the full Node-RED comparison harness, daily-yield reconciliation and alternative control interfaces. A specific energy field enters this delivery only if verified Bridge requests require it. Broader compatibility, Grid Rewards and dashboard or reporting features are outside this delivery.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `gateway-platform`: Provide a locally deployed gateway with equivalent functional behavior on Linux and ESP32-C6, without coupling energy control to a specific runtime.
+- `gateway-platform`: Provide the local Linux gateway with portable protocol and control logic.
 - `modbus-transport`: Exchange correctly framed Modbus TCP requests and responses with the Tibber-facing endpoint and the Victron GX client.
 - `solis-compatibility`: Provide a versioned experimental Solis-compatible interface with traceable register mappings and measured Tibber Bridge interoperability.
 - `victron-register-database`: Generate reproducible portable register definitions from pinned upstream sources with explicit exceptions, access rules and regression tests.
-- `victron-multi-rs`: Read Victron GX telemetry and provide an explicitly commissioned Multi RS Solar 48/6000 control adapter, including integrated solar charging.
+- `victron-multi-rs`: Read Victron GX telemetry and provide an explicitly commissioned Multi RS Solar 48/6000 control adapter, with the telemetry needed by the selected Bridge profile and controller.
 - `remote-dispatch`: Translate validated Solis Remote Dispatch transactions into bounded, time-limited battery power intents independently of physical actuation.
 - `battery-control`: Convert requested battery power to an achievable Victron command while respecting site constraints and measured energy flows.
 - `control-safety`: Keep the local gateway subordinate to equipment protections, enforce a single controller and fail safely on communication or telemetry faults.
 - `observability-validation`: Provide inspectable evidence, reproducible simulation and gated real-hardware commissioning without overstating third-party compatibility.
-
-- `reference-implementation-conformance`: Use the pinned Node-RED flow as an isolated host-side behavioral oracle, with differential tests, golden vectors, explicit safety deviations and Multi RS adaptation. See chapter 5A in the central tasks.md.
 
 ### Modified Capabilities
 
@@ -37,4 +31,4 @@ None. Greenfield project; no deployed baseline is asserted.
 
 ## Impact
 
-Rust workspace and host-only reference test harness, local TCP endpoint, GX Modbus client, Linux service and ESP32-C6 firmware. Live control changes energy flows, so physical writes require an explicit site-specific commissioning gate. External references are research inputs, not evidence of certified support. No hardware configuration, repository, or actual implementation is changed by this proposal.
+The delivery uses the existing Rust workspace, local Solis TCP endpoint, native GX Modbus client and Linux service. Release evidence covers the selected Bridge profile, one installed GX/Multi RS topology, the approved operating envelope and supervised fault/release tests. Reference projects supply protocol clues, while acceptance uses observed traffic and measured device behavior.

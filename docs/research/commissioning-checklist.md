@@ -21,7 +21,7 @@ Complete with the actual installation owner and qualified installer as applicabl
 
 See the [task 6.2 preflight record](commissioning-preflight.md) for the installation evidence and outstanding approvals.
 
-## Test record (repeat for Linux and ESP32-C6)
+## Linux test record
 
 Record date, firmware, config hash, tester, platform, expected behavior, observed values, logs and pass/fail for each case. Start from simulator and read-only observation. Live tests require all applicable preflight approvals and verified limits, with immediate stop/release available.
 
@@ -29,7 +29,7 @@ Record date, firmware, config hash, tester, platform, expected behavior, observe
 |---|---|---|
 | MRS-01 | Device discovery | Correct service Unit IDs, no writes |
 | MRS-02 | Battery, grid, load signs | Agree with reference display under known conditions |
-| MRS-03 | MPPT and daily yield | Correct scale and period, no double count |
+| MRS-03 | PV power used by dispatch or the verified Bridge profile | Correct source and scale, with each PV contribution counted once |
 | MRS-04 | Controlled charge/discharge | Tracks bounded approved request |
 | MRS-05 | PV-only charge | No intentional net charging; unexpected import handled |
 | MRS-06 | SOC/BMS/site constraints | Limits honored without changing protections |
@@ -41,12 +41,13 @@ Record date, firmware, config hash, tester, platform, expected behavior, observe
 | MRS-12 | Restart and reconnect | Boot unarmed; no old command restored |
 | MRS-13 | Conflicting controller | Refuses arming or disarms when detected |
 | MRS-14 | Firmware/unsupported profile | Blocks live actuation |
-| MRS-15 | Platform cutover | Never two active owners; rollback verified |
 
 | MRS-16 | Unchanged authorized target | Verified periodic refresh occurs only while lease and safety gates are valid |
 | MRS-17 | Successful zero / ambiguous sample | No active control without corroboration |
 | MRS-18 | AC connectivity / topology changes | No false claim of effective actuation; fault/release and re-commission |
 | MRS-19 | BMS limit changes to zero | No authorization for nonzero power in the limited direction |
+
+Historical SolarEdge/VRM yield reconciliation is outside the Linux commissioning gate. Verify an energy counter only when the observed Bridge profile requires it.
 
 ## Sign-off
 
