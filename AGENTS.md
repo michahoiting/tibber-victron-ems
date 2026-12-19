@@ -8,6 +8,8 @@ Tie new work to a required Bridge interaction, a live-control safety requirement
 
 ## Architecture
 
+Use the [operating-mode glossary](docs/terminology.md) in code, specs, and operator documentation. Keep the simulator and actuator test support out of the gateway runtime dependency graph.
+
 - The runtime target is Linux. Commission the installed Multi RS Solar 48/6000 using one verified control path and the Bridge profile established by observed traffic.
 - Preserve Ports & Adapters: domain independent of transport, one inbound port per use case with meaningful method names, domain-area application services, explicit outbound ports. Domain and protocol/registry core no_std compatible; bounded memory and explicit time. Platform adapters own async runtimes and I/O.
 - Keep Solis candidate semantics separate from official Victron metadata. Domain signs: battery positive charge, grid positive import. Translate only at boundaries. No duplicate PV counting.
@@ -15,7 +17,7 @@ Tie new work to a required Bridge interaction, a live-control safety requirement
 
 ## Safety (non-negotiable)
 
-- Default startup, simulation and observation produce no physical writes. Never run real-device write tests, change firmware/configuration, or pair a real Bridge/account without applicable explicit authorization and completed gates. Use fake GX and fake Bridge by default.
+- Default startup, simulation and observation produce no physical writes. Never run real-device write tests, change firmware/configuration, or pair a real Bridge/account without applicable explicit authorization and completed gates. Use GX fixtures and Bridge request fixtures by default.
 - No bypass of protections, no widening site limits, no assumptions about Grid Rewards or official support. One active control owner (evcc/DESS/other controllers cannot compete). Do not expose Modbus to public networks.
 - Independent monotonic dispatch lease, watchdog, no automatic re-arm, verified release and native fallback. Keepalive only while healthy and authorized; identical targets may require refresh. PowerGuard timeout is not an ESS fallback guarantee.
 - Unknown command semantics, unverified capabilities, stale/ambiguous critical data, unsupported topology and missing BMS limits block actuation. A successful Modbus response is not proof of a physical action or valid source value. Respect actual device limits and verified signs.

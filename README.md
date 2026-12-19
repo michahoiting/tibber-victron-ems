@@ -27,16 +27,20 @@ The [register registry](config/register-registry.json) records the project's rev
 
 ## Linux simulation
 
-Start a synthetic Solis endpoint on `127.0.0.1:1502` and a read-only fake GX on `127.0.0.1:1503`.
+The simulator has its own Linux binary. See the [operating modes and terminology](docs/terminology.md) for the data sources and write policies.
+
+Existing scripts must switch packages and use explicit simulator commands. Replace `serve` with `serve-simulator` and `diagnose` with `diagnose-simulator`. Replace a simulator invocation with no subcommand with `serve-simulator`.
+
+Start a Solis-compatible simulator endpoint on `127.0.0.1:1502` and a read-only simulated GX on `127.0.0.1:1503`.
 
 ```sh
-cargo run --locked -p tibber-victron-ems-linux -- serve
-cargo run --locked -p tibber-victron-ems-linux -- diagnose --target-watts 1200
+cargo run --locked -p tibber-victron-ems-linux-simulator -- serve-simulator
+cargo run --locked -p tibber-victron-ems-linux-simulator -- diagnose-simulator --target-watts 1200
 ```
 
-Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback by default. The platform runs the synthetic plant and opens no GX client connection.
+Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback by default. The platform runs the plant model and opens no GX client connection.
 
-The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. Use `serve --simulate-dispatch` to exercise the separate closed-loop fixture from a synthetic Modbus client. See the [simulation profile notes](docs/research/solis-simulation.md) for exact write payloads and fake GX readback.
+The experimental Solis profile exposes identity and the modeled telemetry subset. Unknown addresses or spans containing unknown fields return Modbus exception 02. An otherwise modeled value that is missing or stale returns exception 0B. The dispatch capability signature is zero. `--test-registers` enables isolated storage for the candidate enable word and complete target pair, with no automatic application to the plant. Use `--target-watts` to exercise the plant directly. The observed read replay is checked against the pinned evidence registry. Use `serve-simulator --simulate-dispatch` to exercise the separate closed-loop fixture from a synthetic Modbus client. See the [simulation profile notes](docs/research/solis-simulation.md) for exact write payloads and simulated GX readback.
 
 ## Isolated S6-EH1P Bridge test
 
@@ -45,15 +49,15 @@ For an authorized isolated test, set both the Linux test address and the single 
 ```bash
 umask 077
 RUST_LOG=info,modbus_frames=trace RUST_LOG_STYLE=never \
-  cargo run --locked -p tibber-victron-ems-linux -- \
-  serve --profile eh1p --bridge-test-bind 192.168.10.20 \
+  cargo run --locked -p tibber-victron-ems-linux-simulator -- \
+  serve-simulator --profile eh1p --bridge-test-bind 192.168.10.20 \
   --bridge-test-peer 192.168.10.30 --solis-port 1502 \
   --log-modbus-frames 2>bridge-test.log
 ```
 
-This exposes the simulated Solis endpoint and leaves fake GX on loopback. The server closes connections from other source addresses. The initial test uses simulated telemetry and rejects dispatch writes by default. The existing `--test-registers` and `--simulate-dispatch` options operate on simulation state only.
+This exposes the simulated Solis endpoint and leaves the simulated GX on loopback. The server closes connections from other source addresses. The initial test uses simulated telemetry and rejects dispatch writes by default. The existing `--test-registers` and `--simulate-dispatch` options operate on simulation state only.
 
-The frame log labels the Solis and fake GX listeners separately. See [Modbus frame logging](#modbus-frame-logging) and the [Bridge interoperability research](docs/research/bridge-interoperability.md#replay-and-future-evidence).
+The frame log labels the Solis and simulated GX listeners separately. See [Modbus frame logging](#modbus-frame-logging) and the [Bridge interoperability research](docs/research/bridge-interoperability.md#replay-and-future-evidence).
 
 ## Read-only GX observation
 
@@ -82,13 +86,13 @@ For an approved LAN test, set `--solis-bind` to the Linux host's private IPv4 ad
 
 The gateway answers the complete FC03 and FC04 blocks observed during Bridge onboarding. The model code is 2030. The narrow and full identity reads return the ASCII text `Solis S6-EH1P linux-gateway` padded with zero bytes through the requested final identity register. Missing metadata and reserved words in those blocks use bounded reference-compatible defaults. The synthetic DSP and HMI firmware words match the initialized values in the [pinned Node-RED flow](https://github.com/pieterjanvz/victron-solis-modbus/blob/e135991f908adb29a9f6b628e3c271d4c05f1790/victron-solis-modbus.json). The regulatory word uses a zero placeholder. Unrecognized addresses outside the supported ranges still return an exception.
 
-Use `--site-limits FILE` to report the configured SoC limits, `--battery-capacity-ah AH` to report the nominal battery capacity, and `--rated-apparent-power-va VA` to report the emulated inverter rating in multiples of 10 VA. These fields default to zero when unset. Their values are readbacks. Dispatch capability stays disabled and writes to the holding bank are rejected.
+Use `--site-limits FILE` to report the configured SoC limits, `--battery-capacity-ah AH` to report the nominal battery capacity, and `--rated-apparent-power-va VA` to report the Solis-compatible inverter rating in multiples of 10 VA. These fields default to zero when unset. Their values are readbacks. Dispatch capability stays disabled and writes to the holding bank are rejected.
 
 Battery voltage uses the GX system reading. Configure `--battery-unit UNIT` to expose measured BMS SoH. Use `--ac-pv-only` with `--pv-inverter-unit UNIT` when the selected inverter is the only PV source and its lifetime production counter represents the entire installation. Unknown or stale measurements return `0x0B`. The daily yield and operating status fields use explicit zero placeholders matching the reference's unavailable defaults.
 
-## Mock Multi RS control
+## Multi RS actuator test support
 
-Task 6.1 implements the candidate actuator behind the adapter's opt-in `mock-actuator` feature. Run its in-process GX tests with `cargo test -p tibber-victron-ems-adapter-victron --features mock-actuator`. See the [mock transaction sequence and verification limits](docs/research/victron-upstream.md#task-61-mock-actuator).
+Task 6.1 implements the candidate actuator behind the adapter's opt-in `actuator-test-support` feature. Run its in-process GX tests with `cargo test -p tibber-victron-ems-adapter-victron --features actuator-test-support`. See the [mock transaction sequence and verification limits](docs/research/victron-upstream.md#task-61-mock-actuator).
 
 ## Gateway site limits
 
@@ -106,13 +110,13 @@ The simulator and mock actuator use aggregate power limits. Physical control wit
 
 The Linux commands and register generator use the Rust `log` facade with `env_logger`. Logs go to stderr. Help and diagnostic reports stay on stdout.
 
-The default level is `INFO`. On `serve` and `diagnose`, `--verbose` changes the default to `DEBUG`. An explicit `RUST_LOG` takes precedence. Examples include `RUST_LOG=warn` for warnings and errors, `RUST_LOG=trace` for framing and retry details, and `RUST_LOG=off` to silence logs. Use a module filter such as `RUST_LOG=info,tibber_victron_ems_linux::gx_client=trace` to follow one component.
+The default level is `INFO`. On `serve-simulator` and `diagnose-simulator`, `--verbose` changes the default to `DEBUG`. An explicit `RUST_LOG` takes precedence. Examples include `RUST_LOG=warn` for warnings and errors, `RUST_LOG=trace` for framing and retry details, and `RUST_LOG=off` to silence logs. Use a module filter such as `RUST_LOG=info,tibber_victron_ems_linux::gx_client=trace` to follow one component.
 
 Ordinary logs can include transaction IDs, register addresses, exception codes and message lengths. They omit raw frames, register values and installation identifiers. The diagnostic report itself can contain site data, so review it before sharing.
 
 ### Modbus frame logging
 
-Pass `--log-modbus-frames` to `serve`, `gateway` or `observe-gx` and set `RUST_LOG=info,modbus_frames=trace` to record complete Modbus TCP ADUs on stderr. The flag is required even with `RUST_LOG=trace`. Each frame includes an endpoint label, the local and peer socket addresses, receive or transmit direction, a Unix timestamp in microseconds, the transaction and unit IDs, the function code, and the original bytes in hexadecimal. The bytes contain the register values as transmitted, including read replies and write requests.
+Pass `--log-modbus-frames` to `serve-simulator`, `gateway` or `observe-gx` and set `RUST_LOG=info,modbus_frames=trace` to record complete Modbus TCP ADUs on stderr. The flag is required even with `RUST_LOG=trace`. Each frame includes an endpoint label, the local and peer socket addresses, receive or transmit direction, a Unix timestamp in microseconds, the transaction and unit IDs, the function code, and the original bytes in hexadecimal. The bytes contain the register values as transmitted, including read replies and write requests.
 
 For the read-only GX client, add the same options to the observation command. This example uses a documentation-only address.
 

@@ -1,6 +1,6 @@
 # Linux Solis simulation profile v1
 
-The endpoint is a loopback-only experiment for testing the gateway without a real Bridge or GX. Its wire behavior is based on the pinned sources in [register evidence](register-evidence.md). Observed requests and the simulator's synthetic responses are recorded separately. The [replay fixture](../../crates/protocol-solis/tests/observed-reads.csv) contains all 18 observed read spans with locally authored expected replies.
+The separate Linux simulator serves model data on loopback by default. The opt-in isolated Bridge test can expose its Solis-compatible endpoint to one approved LAN peer. Its wire behavior is based on the pinned sources in [register evidence](register-evidence.md). Observed requests and the simulator's synthetic responses are recorded separately. The [replay fixture](../../crates/protocol-solis/tests/observed-reads.csv) contains all 18 observed read spans with locally authored expected replies.
 
 See [Bridge interoperability research](bridge-interoperability.md) for the provider scope, comparison of the two pinned references, and the synthetic session replay.
 
@@ -9,11 +9,11 @@ See [Bridge interoperability research](bridge-interoperability.md) for the provi
 ```mermaid
 flowchart TB
     Client["Solis test client"]
-    Observer["Fake GX test client"]
+    Observer["GX test client"]
 
     subgraph Serve["Linux serve command"]
         Solis["Solis Modbus TCP listener · port 1502"]
-        FakeGX["Read-only fake GX listener · port 1503"]
+        FakeGX["Read-only simulated GX listener · port 1503"]
         Registers["Solis register bank · identity and telemetry"]
         Plant["Simulated plant · battery, PV, load, and grid"]
         Storage["Test register storage"]
@@ -21,8 +21,8 @@ flowchart TB
         Watchdog["Independent watchdog"]
 
         Solis <-->|Requests and replies| Registers
-        Plant -->|Synthetic measurements| Registers
-        Plant -->|Same synthetic measurements| FakeGX
+        Plant -->|Simulated measurements| Registers
+        Plant -->|Same simulated measurements| FakeGX
         Solis -->|test-registers writes| Storage
         Solis -->|simulate-dispatch writes| Controller
         Plant -->|Power and state-of-charge feedback| Controller
@@ -41,11 +41,11 @@ By default, both listeners bind to loopback and serve measurements from the same
 | Address | Simulation value |
 |---|---|
 | 33004–33018 | Model name, NUL, local test identifier and zero padding, in ASCII |
-| 33057–33058 | Synthetic PV output in watts, U32 high word first. The exact observed AC/PV semantics are still unresolved. |
+| 33057–33058 | Simulated PV output in watts, U32 high word first. The exact observed AC/PV semantics are still unresolved. |
 | 33139 | Valid state of charge in whole percent |
-| 33146–33147 | Synthetic load in watts, U32 high word first |
-| 33149–33150 | Synthetic battery power in watts, S32 high word first, positive charging |
-| 33263–33264 | Synthetic grid power in watts, S32 high word first, positive export |
+| 33146–33147 | Simulated load in watts, U32 high word first |
+| 33149–33150 | Simulated battery power in watts, S32 high word first, positive charging |
+| 33263–33264 | Simulated grid power in watts, S32 high word first, positive export |
 | 34502–34504 | Zero signature, version and status to indicate no dispatch capability |
 | 35000 | 2030 for S6-EH1P or 2050 for S6-EH3P |
 
@@ -57,7 +57,7 @@ The default simulation exposes no writable registers. `--test-registers` enables
 
 ## Closed-loop dispatch fixture
 
-Run `cargo run -p tibber-victron-ems-linux -- serve --simulate-dispatch` to start the closed-loop fixture. The command uses only the loopback Solis and fake GX listeners. It starts with dispatch disabled and a neutral battery. The fixture has its own locally defined register contract for a synthetic client. The Solis capability signature remains zero. Holding reads for dispatch fields are unavailable in this mode.
+Run `cargo run -p tibber-victron-ems-linux-simulator -- serve-simulator --simulate-dispatch` to start the closed-loop fixture. The command uses only the loopback Solis and simulated GX listeners. It starts with dispatch disabled and a neutral battery. The fixture has its own locally defined register contract for a synthetic client. The Solis capability signature remains zero. Holding reads for dispatch fields are unavailable in this mode.
 
 | Unit 1 write | Payload |
 |---|---|
@@ -67,6 +67,6 @@ Run `cargo run -p tibber-victron-ems-linux -- serve --simulate-dispatch` to star
 
 For example, `[9, 0, 1200, 0x11]` requests +1200 W. A valid complete active write starts or refreshes a 15-second lease. Reads and rejected writes leave its deadline unchanged. The scheduler checks expiry with a monotonic clock every 100 ms independently of TCP traffic and advances the plant in one-second steps. When the scheduler falls behind, it skips missed steps. A gap over 10 seconds or a GX fault latches a failure for the rest of the simulator session.
 
-The fake GX serves a read-only subset of the pinned system registers on Unit ID 100. Read 842 for battery power, 820 for grid power and 843 for state of charge. The power controller uses feed-forward, bounded PI feedback and a 750 W/s limit on issued synthetic grid setpoints. A safety release can drop the battery target immediately. The plant models conversion loss, counts PV once, and clips battery power to dynamic charge, discharge and state-of-charge limits. PV-only dispatch reserves 50 W of measured surplus and suspends charging when feedback shows grid import during charging. These timings, codes and tuning values are specific to the fixture. Bridge interoperability and native GX control require their own verification.
+The simulated GX serves a read-only subset of the pinned system registers on Unit ID 100. Read 842 for battery power, 820 for grid power and 843 for state of charge. The power controller uses feed-forward, bounded PI feedback and a 750 W/s limit on issued synthetic grid setpoints. A safety release can drop the battery target immediately. The plant models conversion loss, counts PV once, and clips battery power to dynamic charge, discharge and state-of-charge limits. PV-only dispatch reserves 50 W of measured surplus and suspends charging when feedback shows grid import during charging. These timings, codes and tuning values are specific to the fixture. Bridge interoperability and native GX control require their own verification.
 
 See the [virtual write and logging plan](virtual-modbus-writes.md) for the proposed compatibility test mode.
