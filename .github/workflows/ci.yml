@@ -18,4 +18,4 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
-      - run: bash scripts/check-linux.sh
+      - run: bash scripts/check-ci.sh
