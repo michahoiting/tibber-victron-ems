@@ -1,3 +1,16 @@
+//! Serve Solis and fake GX requests over bounded TCP connections.
+//!
+//! Each accepted connection has a stream decoder. The request handler uses
+//! the selected endpoint to expose registers from the shared simulator.
+//! The optional simulator watchdog advances dispatch independently of client
+//! requests.
+//!
+//! # Example
+//!
+//! Two client requests can arrive in one TCP read. The decoder returns one
+//! complete request at a time. The server sends a separate reply for each
+//! transaction and retains the connection.
+
 use crate::config::Config;
 use crate::modbus_log::{Direction, FrameLog};
 use log::{debug, trace, warn};
@@ -36,6 +49,7 @@ pub struct Simulation {
 }
 
 impl Simulation {
+    /// Create the simulator server state with its virtual register bank and plant clock.
     pub fn new(config: &Config) -> io::Result<Self> {
         let mut plant = Plant::new(PlantConfig::default()).expect("built-in plant configuration");
         plant.set_gx_fault(config.fault);
@@ -65,19 +79,23 @@ impl Simulation {
         })
     }
 
+    /// Read the current simulated plant telemetry.
     pub fn telemetry(&self) -> tibber_victron_ems_simulator::Telemetry {
         self.plant.telemetry()
     }
 
+    /// Process a request against the simulator bank and return a Modbus reply.
     fn respond(&mut self, endpoint: Endpoint, request: &Adu) -> Adu {
         let now_ms = self.elapsed_ms();
         self.respond_at(endpoint, request, now_ms)
     }
 
+    /// Return the elapsed simulator time in milliseconds.
     fn elapsed_ms(&self) -> u64 {
         self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
     }
 
+    /// Advance the simulated plant and dispatch watchdog to the supplied time.
     fn tick_at(&mut self, now_ms: u64) {
         if let Some(dispatch) = self.dispatch.as_mut() {
             let previous = dispatch.suspension();
@@ -96,6 +114,7 @@ impl Simulation {
         }
     }
 
+    /// Apply a request at a known simulator time for repeatable scenarios.
     fn respond_at(&mut self, endpoint: Endpoint, request: &Adu, now_ms: u64) -> Adu {
         self.tick_at(now_ms);
         if endpoint == Endpoint::Gx {
@@ -138,6 +157,7 @@ struct SimulatedRegisters<'a> {
 }
 
 impl Registers for SimulatedRegisters<'_> {
+    /// Read a virtual register span from the selected simulation endpoint.
     fn read_registers(
         &mut self,
         unit: u8,
@@ -148,12 +168,14 @@ impl Registers for SimulatedRegisters<'_> {
         self.telemetry.read_registers(unit, table, address, words)
     }
 
+    /// Handle a write according to the rules of the selected simulation endpoint.
     fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
         self.dispatch
             .write_registers(self.now_ms, self.plant, unit, address, words)
     }
 }
 
+/// Advance the watchdog independently of incoming TCP requests.
 pub async fn run_watchdog(simulation: Arc<Mutex<Simulation>>) -> io::Result<()> {
     loop {
         sleep(Duration::from_millis(100)).await;
@@ -163,6 +185,7 @@ pub async fn run_watchdog(simulation: Arc<Mutex<Simulation>>) -> io::Result<()> 
     }
 }
 
+/// Accept clients that meet the peer and connection limits.
 pub async fn handle_connections(
     listener: TcpListener,
     endpoint: Endpoint,
@@ -199,6 +222,7 @@ pub async fn handle_connections(
     .await
 }
 
+/// Serve the chosen simulation endpoint on the bound listener.
 pub async fn serve_endpoint<F, R>(
     listener: TcpListener,
     endpoint: Endpoint,
@@ -238,6 +262,7 @@ where
     }
 }
 
+/// Decode and respond to frames on one client connection.
 async fn handle_client(
     mut socket: TcpStream,
     endpoint: Endpoint,
@@ -310,11 +335,13 @@ mod tests {
     use crate::config::Config;
     use tibber_victron_ems_protocol_modbus::Identity;
 
+    /// Read a complete frame in the integration test harness.
     fn read_request(transaction: u16, unit: u8, function: u8, address: u16) -> Adu {
         let [hi, lo] = address.to_be_bytes();
         Adu::new(Identity { transaction, unit }, &[function, hi, lo, 0, 1]).unwrap()
     }
 
+    /// Build a single-register Modbus write for a test scenario.
     fn single_write(unit: u8, address: u16, value: u16) -> Adu {
         let [hi, lo] = address.to_be_bytes();
         let [vhi, vlo] = value.to_be_bytes();
@@ -328,6 +355,7 @@ mod tests {
         .unwrap()
     }
 
+    /// Commit a simulated target using the Bridge write path.
     fn set_target(watts: i32, flags: u8) -> Adu {
         let [hi, lo] = 44105_u16.to_be_bytes();
         let [a, b, c, d] = watts.to_be_bytes();
@@ -341,6 +369,7 @@ mod tests {
         .unwrap()
     }
 
+    /// Read simulated battery power for the chosen test time.
     fn battery_at(sim: &mut Simulation, ms: u64) -> i16 {
         let request = read_request(4, 100, 3, 842);
         let reply = sim.respond_at(Endpoint::Gx, &request, ms);
@@ -348,6 +377,7 @@ mod tests {
         i16::from_be_bytes(reply.pdu()[2..4].try_into().unwrap())
     }
 
+    /// Build a controlled simulation fixture for the Linux server tests.
     fn controlled_simulation() -> Simulation {
         Simulation::new(&Config {
             simulate_dispatch: true,
@@ -356,6 +386,8 @@ mod tests {
         .unwrap()
     }
 
+    /// Check that simulated dispatch changes battery power and expires without incoming
+    /// requests.
     #[test]
     fn modbus_dispatch_changes_fake_gx_battery_and_expires_without_requests() {
         let mut sim = controlled_simulation();
@@ -409,6 +441,8 @@ mod tests {
         assert_eq!(battery_at(&mut sim, 19_100), 0);
     }
 
+    /// Check that the closed-loop controller compensates for conversion loss and changes in
+    /// load.
     #[test]
     fn closed_loop_compensates_losses_and_load_disturbances() {
         let mut sim = controlled_simulation();
@@ -432,6 +466,7 @@ mod tests {
         assert!((500..=550).contains(&battery_at(&mut sim, 179_000)));
     }
 
+    /// Check that PV-only charging stops when the surplus disappears.
     #[test]
     fn pv_only_stops_charging_when_surplus_disappears() {
         let mut sim = controlled_simulation();
@@ -448,6 +483,8 @@ mod tests {
         assert_eq!(battery_at(&mut sim, 4000), 0);
     }
 
+    /// Check that dispatch stays released after a fault even when feedback recovers later
+    /// in the day.
     #[test]
     fn day_long_run_stays_released_after_feedback_recovers() {
         for fault in [
@@ -492,6 +529,7 @@ mod tests {
         }
     }
 
+    /// Check that a missed scheduler window causes failure without replaying old commands.
     #[test]
     fn missed_scheduler_window_latches_failure_instead_of_replaying_commands() {
         let mut sim = controlled_simulation();
@@ -509,6 +547,7 @@ mod tests {
         );
     }
 
+    /// Read the bytes needed for the expected test response.
     async fn read_bytes<const N: usize>(socket: &mut TcpStream) -> [u8; N] {
         let mut bytes = [0; N];
         timeout(Duration::from_secs(2), socket.read_exact(&mut bytes))
@@ -518,6 +557,7 @@ mod tests {
         bytes
     }
 
+    /// Check that storing a virtual dispatch command alone cannot change battery power.
     #[test]
     fn simulated_dispatch_storage_does_not_change_the_fake_gx_battery() {
         let mut simulation = Simulation::new(&Config {
@@ -555,6 +595,8 @@ mod tests {
         );
     }
 
+    /// Check simultaneous loopback clients and rejection when the connection limit is
+    /// reached.
     #[tokio::test]
     async fn loopback_server_handles_parallel_clients_and_refuses_excess() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -598,6 +640,8 @@ mod tests {
         server.abort();
     }
 
+    /// Check that only the permitted Bridge peer can read the EH1P profile on the test
+    /// listener.
     #[tokio::test]
     async fn bridge_test_rejects_other_peers_and_serves_eh1p_to_the_allowed_peer() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
@@ -641,6 +685,7 @@ mod tests {
         server.abort();
     }
 
+    /// Check that injected GX transport faults affect only the GX endpoint.
     #[tokio::test]
     async fn fake_gx_transport_faults_are_injected_only_on_the_gx_socket() {
         for fault in [

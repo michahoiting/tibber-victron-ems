@@ -1,3 +1,14 @@
+//! Test the mock scheduler with an explicit clock.
+//!
+//! These tests supply time, dispatch intent, topology and measured power
+//! directly. A test can move the clock forward without waiting.
+//!
+//! # Example
+//!
+//! Advance to an unchanged setpoint refresh. Check that the fixture sends the
+//! same power value again. Then advance to the original lease deadline and
+//! check that the session returns to native mode.
+
 use super::*;
 use crate::actuator::refresh::{
     AcTopology, ControlPlan, Cycle, CycleResult, MockControl, RefreshPolicy, ReleaseStatus,
@@ -28,10 +39,12 @@ const ISSUED: Setpoint = Setpoint {
     limited_battery: INTENT.battery,
 };
 
+/// Make a tick input with the clock and plant data needed for a refresh decision.
 fn tick(ms: u64) -> Tick {
     Tick::from_wrapping_millis(ms as u32)
 }
 
+/// Build test dispatch state with the planned target and lease.
 fn dispatch(start: u64, lease_ms: u32) -> Dispatch {
     let limits = DispatchLimits::new(1200, 1200, 30_000, Renewal::CompleteCommandOnly).unwrap();
     let mut dispatch = Dispatch::new(limits, tick(start));
@@ -42,6 +55,7 @@ fn dispatch(start: u64, lease_ms: u32) -> Dispatch {
     dispatch
 }
 
+/// Commit a test command through the same dispatch path used by the cycle tests.
 fn commit(dispatch: &mut Dispatch, ms: u64, intent: Target, lease_ms: u32) {
     dispatch
         .write_dispatch(
@@ -55,10 +69,12 @@ fn commit(dispatch: &mut Dispatch, ms: u64, intent: Target, lease_ms: u32) {
         .unwrap();
 }
 
+/// Return the timing policy shared by the refresh test scenarios.
 fn policy() -> RefreshPolicy {
     RefreshPolicy::new(PERIOD as u32, 500, 500, 2_000, 1_000, 20, 25).unwrap()
 }
 
+/// Construct a power observation with a known timestamp and value.
 fn observed<T>(value: T, ms: u64) -> Sample<T> {
     Sample {
         value: Some(value),
@@ -67,6 +83,7 @@ fn observed<T>(value: T, ms: u64) -> Sample<T> {
     }
 }
 
+/// Build the controller and actuator fixture for a refresh cycle.
 fn cycle(dispatch: &Dispatch, ms: u64) -> Cycle<'_> {
     Cycle {
         now_ms: ms,
@@ -86,10 +103,13 @@ fn cycle(dispatch: &Dispatch, ms: u64) -> Cycle<'_> {
     }
 }
 
+/// Count the Modbus writes recorded so far.
 fn write_count(gx: &RefCell<MockGx>) -> usize {
     gx.borrow().writes().count()
 }
 
+/// Check that an unchanged target refreshes on schedule while the independent command lease
+/// keeps its original deadline.
 #[test]
 fn unchanged_target_refreshes_periodically_and_does_not_extend_the_lease() {
     // All times advance without client traffic. The dispatch clock also wraps.
@@ -156,6 +176,8 @@ fn unchanged_target_refreshes_periodically_and_does_not_extend_the_lease() {
     assert_eq!(gate.mode(), OperatorMode::Observation);
 }
 
+/// Check that expired intent or unhealthy dispatch releases control without sending another
+/// refresh.
 #[test]
 fn early_expiry_and_dispatch_health_fault_release_without_an_extra_refresh() {
     for fault in [false, true] {
@@ -184,6 +206,7 @@ fn early_expiry_and_dispatch_health_fault_release_without_an_extra_refresh() {
     }
 }
 
+/// Check that missing plant evidence or a changed plant configuration triggers release.
 #[test]
 fn lost_ac_changed_membership_and_missing_or_ambiguous_feedback_release_control() {
     for case in 0..6 {
@@ -249,6 +272,8 @@ fn lost_ac_changed_membership_and_missing_or_ambiguous_feedback_release_control(
     }
 }
 
+/// Check that settings readback and samples from before the command cannot confirm its
+/// measured effect.
 #[test]
 fn readback_cannot_confirm_actual_response_or_prewrite_samples() {
     for (grid_tracks, battery_tracks) in [(true, false), (false, true)] {
@@ -287,6 +312,7 @@ fn readback_cannot_confirm_actual_response_or_prewrite_samples() {
     }
 }
 
+/// Check both response timing and the outcome of an unsuccessful release.
 #[test]
 fn settles_only_within_the_window_and_preserves_a_failed_release() {
     for late_by in [0, 1] {
@@ -322,6 +348,8 @@ fn settles_only_within_the_window_and_preserves_a_failed_release() {
     }
 }
 
+/// Check that a missed deadline or regressing clock stops the cycle without replaying
+/// writes.
 #[test]
 fn misses_beyond_grace_and_regressing_clock_never_catch_up_with_a_write() {
     for (next, expected) in [
@@ -345,6 +373,7 @@ fn misses_beyond_grace_and_regressing_clock_never_catch_up_with_a_write() {
     }
 }
 
+/// Check that disabled modes and failed preflight send no physical requests.
 #[test]
 fn no_write_modes_and_invalid_preflight_produce_zero_requests() {
     let dispatch = dispatch(START, 20_000);
@@ -390,6 +419,7 @@ fn no_write_modes_and_invalid_preflight_produce_zero_requests() {
     assert!(gx.borrow().requests.is_empty());
 }
 
+/// Check that lease renewal also needs a fresh matching controller plan.
 #[test]
 fn renewed_intent_requires_a_matching_fresh_controller_plan() {
     let mut dispatch = dispatch(START, 20_000);
@@ -418,6 +448,7 @@ fn renewed_intent_requires_a_matching_fresh_controller_plan() {
     assert_eq!(write_count(&gx), 3);
 }
 
+/// Check that loss of a write acknowledgement ends the refresh cycle.
 #[test]
 fn acknowledgement_failure_during_refresh_stops_future_refreshes() {
     let dispatch = dispatch(START, 20_000);
@@ -443,6 +474,7 @@ fn acknowledgement_failure_during_refresh_stops_future_refreshes() {
     assert_eq!(write_count(&gx), 4);
 }
 
+/// Check that target changes cannot keep moving the response deadline forward indefinitely.
 #[test]
 fn moving_setpoints_do_not_postpone_unconfirmed_response_indefinitely() {
     let dispatch = dispatch(START, 20_000);
@@ -469,6 +501,7 @@ fn moving_setpoints_do_not_postpone_unconfirmed_response_indefinitely() {
     }
 }
 
+/// Check that rapid plan changes cause release before the next permitted update.
 #[test]
 fn rapid_plan_changes_release_instead_of_issuing_an_early_update() {
     let dispatch = dispatch(START, 20_000);
@@ -488,6 +521,7 @@ fn rapid_plan_changes_release_instead_of_issuing_an_early_update() {
     assert_eq!(write_count(&gx), 3);
 }
 
+/// Check that the stopped controller stays stopped on later ticks.
 #[test]
 fn explicit_stop_never_refreshes_or_reacquires_on_later_ticks() {
     let dispatch = dispatch(START, 20_000);
@@ -515,6 +549,7 @@ fn explicit_stop_never_refreshes_or_reacquires_on_later_ticks() {
     assert_eq!(write_count(&gx), 3);
 }
 
+/// Check that invalid timing and response tolerance settings are rejected before use.
 #[test]
 fn policy_rejects_invalid_timing_and_unbounded_tolerances() {
     assert!(RefreshPolicy::new(5, 6, 0, 3, 5, 20, 25).is_none());
@@ -524,6 +559,8 @@ fn policy_rejects_invalid_timing_and_unbounded_tolerances() {
     assert!(RefreshPolicy::new(5, 4, 0, 3, 5, u32::MAX, 25).is_none());
 }
 
+/// Check that small scheduler delays are tolerated only when the output still agrees with
+/// the command.
 #[test]
 fn refresh_grace_allows_jitter_but_never_refreshes_inconsistent_output() {
     for responds in [false, true] {

@@ -1,5 +1,16 @@
+//! Check the validate-site-limits command with the repository configuration.
+//!
+//! This integration test invokes the Linux binary and inspects its report.
+//!
+//! # Example
+//!
+//! Validate the checked-in JSON file and check that its per-phase current
+//! limits appear in the output. The command completes without a GX
+//! connection.
+
 use std::{path::Path, process::Command};
 
+/// Check that the CLI can load the checked-in site limits without contacting hardware.
 #[test]
 fn cli_loads_the_checked_in_configuration_offline() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/site-limits.json");

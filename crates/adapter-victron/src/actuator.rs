@@ -1,4 +1,16 @@
-//! Candidate Multi RS control session for in-process mock GX exchanges.
+//! Manage a mock Multi RS control session.
+//!
+//! A control session owns a grid power target and the inverter mode that lets
+//! the fixture apply it. The contract binds the session to a reviewed register
+//! pair, a unit ID and the expected device state. The write gate represents
+//! the operator's permission. This module is built for mock GX exchanges.
+//!
+//! # Example
+//!
+//! A session starts in native mode. Before it enters external mode, it stages
+//! the target and reads it back. If a reply is lost, the session keeps the two
+//! possible settings snapshots. Release checks those snapshots before it
+//! restores native mode.
 
 pub mod refresh;
 
@@ -74,18 +86,23 @@ pub struct ControlContract<'a> {
 }
 
 impl<'a> ControlContract<'a> {
+    /// Return the service and Modbus unit ID selected by this contract.
     pub fn endpoint(&self) -> (Service, u8) {
         (self.service, self.unit)
     }
 
+    /// Return the inverter firmware label and the GX firmware recorded in the evidence.
     pub fn firmware(&self) -> (&str, GxFirmware) {
         (self.inverter_firmware, self.gx_firmware)
     }
 
+    /// Return the topology recorded when the control path was verified.
     pub fn topology(&self) -> (u8, u8) {
         (self.phases, self.ac_connected_units)
     }
 
+    /// Build a mock control contract from inverter identity, service inventory, and evidence.
+    /// Check the register mapping, supported topology, firmware, and power bounds.
     pub fn for_mock(
         inverter: &InverterEvidence<'a>,
         inventory: &[Service],
@@ -178,6 +195,8 @@ impl<'a> ControlContract<'a> {
 /// Task 6.1 supplies only an in-process fixture for this port.
 pub trait MockGxExchange {
     type Error;
+    /// Exchange a control request with the configured server. The caller checks the
+    /// response before trusting the result.
     fn exchange(&mut self, request: &Adu) -> Result<Adu, Self::Error>;
 }
 
@@ -249,6 +268,8 @@ pub struct Actuator<'a, 'gate, G> {
 }
 
 impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
+    /// Create a session with control released. The session needs verified capabilities and
+    /// an authorized control gate before it can acquire control.
     pub fn new(contract: ControlContract<'a>, gate: &'gate mut PhysicalWriteGate, gx: G) -> Self {
         Self {
             contract,
@@ -259,6 +280,7 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         }
     }
 
+    /// Report the current control state. A fault can leave the actual GX state uncertain.
     pub fn state(&self) -> State {
         match self.session {
             Session::Idle => State::Idle,
@@ -269,6 +291,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         }
     }
 
+    /// Acquire control using the verified native settings and the expected mode transition.
+    /// Stop if fresh readback disagrees.
     pub fn acquire_control(&mut self, target: Setpoint) -> Result<(), ActuatorError<G::Error>> {
         if self.state() != State::Idle {
             return Err(ActuatorError::State(self.state()));
@@ -296,6 +320,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         Ok(())
     }
 
+    /// Apply a signed power target through the verified register contract. Check the
+    /// permitted bounds, current state, and readback.
     pub fn apply_setpoint(&mut self, target: Setpoint) -> Result<(), ActuatorError<G::Error>> {
         let Session::Active(expected) = self.session else {
             return Err(ActuatorError::State(self.state()));
@@ -322,7 +348,9 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         Ok(())
     }
 
-    /// Relinquish this session. Active authorization closes before any release I/O.
+    /// Close authorization before the first release exchange. Check the current
+    /// settings against the session snapshots before restoring native mode.
+    /// An exchange failure leaves release unconfirmed.
     pub fn release_control(&mut self) -> Result<(), ActuatorError<G::Error>> {
         let expected = match self.session {
             Session::Active(active) => Expected {
@@ -348,6 +376,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         result
     }
 
+    /// Restore the saved native mode and verify it. Use the current settings to avoid
+    /// overwriting a competing controller.
     fn restore_mode(&mut self, expected: Expected) -> Result<(), ActuatorError<G::Error>> {
         let observed = self
             .read_settings()
@@ -368,6 +398,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         result.map_err(|error| transition(Stage::RestoreMode, error))
     }
 
+    /// Check that the gate is armed and that the target fits the site and contract limits.
+    /// Convert the target to the contract's sign convention.
     fn authorize(&self, target: Setpoint) -> Result<i32, ActuatorError<G::Error>> {
         let limits = self
             .gate
@@ -396,6 +428,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         })
     }
 
+    /// Send one write and check both the protocol response and subsequent settings. A
+    /// Modbus acknowledgement alone is insufficient.
     fn write_and_check(
         &mut self,
         stage: Stage,
@@ -419,6 +453,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         Ok(())
     }
 
+    /// Compare the GX settings with both snapshots. The prior snapshot indicates a
+    /// failed transition. A third state indicates a conflict.
     fn verify(&mut self, before: Settings, after: Settings) -> Result<(), Failure<G::Error>> {
         let observed = self.read_settings()?;
         if observed == after {
@@ -430,11 +466,14 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         }
     }
 
+    /// Record a settings conflict and stop normal dispatch.
     fn conflict(&mut self) {
         self.gate.latch_fault(ControlFault::ControlConflict);
         self.session = Session::ReleaseUnconfirmed;
     }
 
+    /// Allocate the next Modbus transaction identifier, wrapping after the largest
+    /// identifier.
     fn next_id(&mut self) -> Identity {
         self.transaction = self.transaction.wrapping_add(1);
         Identity {
@@ -443,6 +482,7 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         }
     }
 
+    /// Read the settings required to check control ownership and the target.
     fn read_settings(&mut self) -> Result<Settings, Failure<G::Error>> {
         let id = self.next_id();
         let read = ReadHolding::new(id.transaction, id.unit, self.contract.mode.address, 3)
@@ -467,6 +507,7 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         })
     }
 
+    /// Send a control-mode write through the verified contract.
     fn write_mode(&mut self, mode: u16) -> Result<(), Failure<G::Error>> {
         let id = self.next_id();
         let mut bytes = [0; 2];
@@ -479,6 +520,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         self.send_write(WriteRequest::mode(id, self.contract.mode.address, bytes))
     }
 
+    /// Send the signed target in the format and word order defined by the register
+    /// contract.
     fn write_setpoint(&mut self, watts: i32) -> Result<(), Failure<G::Error>> {
         let id = self.next_id();
         let mut bytes = [0; 4];
@@ -495,6 +538,7 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
         ))
     }
 
+    /// Send the request and verify its acknowledgement before subsequent settings checks.
     fn send_write(&mut self, write: WriteRequest) -> Result<(), Failure<G::Error>> {
         let reply = self
             .gx
@@ -505,6 +549,8 @@ impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
 }
 
 impl<G> Drop for Actuator<'_, '_, G> {
+    /// Latch an unconfirmed-release fault if the session still owns control or needs
+    /// release. Dropping the session performs no network operation.
     fn drop(&mut self) {
         if matches!(self.session, Session::Active(_) | Session::NeedsRelease(_)) {
             self.gate.latch_fault(ControlFault::ReleaseUnconfirmed);
@@ -512,6 +558,7 @@ impl<G> Drop for Actuator<'_, '_, G> {
     }
 }
 
+/// Attach the failing stage to an actuator error so the caller can locate the failure.
 fn transition<E>(stage: Stage, failure: Failure<E>) -> ActuatorError<E> {
     ActuatorError::Transition { stage, failure }
 }

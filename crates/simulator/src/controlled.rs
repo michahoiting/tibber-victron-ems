@@ -1,4 +1,14 @@
-//! Deterministic simulation of a synthetic dispatch lease and a virtual grid actuator.
+//! Connect synthetic dispatch requests to the battery model.
+//!
+//! A complete command sets a battery request and starts a lease. The
+//! controller computes a grid power target from the request and measured
+//! plant values. A periodic tick checks the lease and advances the plant.
+//!
+//! # Example
+//!
+//! Give the fixture a valid charge request. Advance the clock without more
+//! client requests. When the lease expires, the fixture resets its controller
+//! and sets the battery target to zero.
 
 use crate::{
     GxFault, Plant,
@@ -26,6 +36,7 @@ pub struct ControlledDispatch {
 }
 
 impl ControlledDispatch {
+    /// Create a simulated plant connected to the dispatch and controller model.
     pub fn new(plant: &Plant) -> Self {
         let plant = plant.config;
         let max_charge_watts = u32::from(plant.max_charge_watts);
@@ -75,6 +86,7 @@ impl ControlledDispatch {
         }
     }
 
+    /// Release simulated control and return the plant to its released behavior.
     fn release(&mut self, plant: &mut Plant) {
         self.controller.reset();
         self.last_suspension = None;
@@ -150,6 +162,7 @@ impl ControlledDispatch {
         release
     }
 
+    /// Report the current reason for suspended dispatch.
     pub fn suspension(&self) -> Option<Release> {
         self.last_suspension
     }

@@ -1,4 +1,15 @@
-//! Deterministic battery plant and read-only fake Victron GX for local tests.
+//! Model a battery, solar generation, house load and grid exchange.
+//!
+//! The plant advances only when a caller supplies elapsed whole seconds.
+//! It applies power limits, state-of-charge limits and conversion losses.
+//! The fake GX exposes selected plant values through read-only registers.
+//!
+//! # Example
+//!
+//! Set a charging target and advance the plant by one second. A positive
+//! battery power increases stored energy. The grid power also includes the
+//! house load, solar production and any conversion losses.
+
 #![no_std]
 #![forbid(unsafe_code)]
 pub mod controlled;
@@ -31,6 +42,7 @@ pub struct PlantConfig {
 }
 
 impl Default for PlantConfig {
+    /// Create the standard deterministic plant configuration.
     fn default() -> Self {
         Self {
             capacity_wh: 10_000,
@@ -75,6 +87,7 @@ pub struct Plant {
 }
 
 impl Plant {
+    /// Initialize a simulated plant from configuration and an initial battery state.
     pub fn new(config: PlantConfig) -> Result<Self, ConfigError> {
         if config.capacity_wh == 0 {
             return Err(ConfigError::Capacity);
@@ -99,10 +112,13 @@ impl Plant {
         })
     }
 
+    /// Set the requested battery power in watts with the simulator's charge and discharge
+    /// sign convention.
     pub fn set_target(&mut self, target: BatteryPower) {
         self.target_watts = target.watts();
     }
 
+    /// Set the net grid power target used by the simulated controller.
     pub fn set_grid_target(&mut self, grid_watts: i32) {
         let base = i64::from(self.config.load_watts) - i64::from(self.config.pv_watts);
         let ac = i64::from(grid_watts) - base;
@@ -115,20 +131,24 @@ impl Plant {
         self.target_watts = battery.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     }
 
+    /// Update the site load and PV production for the next simulation step.
     pub fn set_environment(&mut self, load_watts: u16, pv_watts: u16) {
         self.config.load_watts = load_watts;
         self.config.pv_watts = pv_watts;
     }
 
+    /// Update the simulated battery's dynamic charge and discharge limits.
     pub fn set_battery_limits(&mut self, charge_watts: u16, discharge_watts: u16) {
         self.config.max_charge_watts = charge_watts;
         self.config.max_discharge_watts = discharge_watts;
     }
 
+    /// Inject a GX fault for tests of the telemetry and control paths.
     pub fn set_gx_fault(&mut self, fault: GxFault) {
         self.gx_fault = fault;
     }
 
+    /// Return the configured GX fault.
     pub fn gx_fault(&self) -> GxFault {
         self.gx_fault
     }
@@ -151,6 +171,7 @@ impl Plant {
         self.second = self.second.saturating_add(u64::from(seconds));
     }
 
+    /// Return the current plant telemetry for the simulated GX or Solis server.
     pub fn telemetry(&self) -> Telemetry {
         let efficiency = i32::from(self.config.efficiency_per_mille);
         let ac_watts = if self.measured_watts >= 0 {
@@ -177,6 +198,7 @@ impl Plant {
 pub struct FakeGx<'a>(pub &'a Plant);
 
 impl Registers for FakeGx<'_> {
+    /// Serve the simulated GX values in the requested register space.
     fn read_registers(
         &mut self,
         unit: u8,
@@ -216,6 +238,7 @@ impl Registers for FakeGx<'_> {
         Ok(())
     }
 
+    /// Reject GX writes sent to the read-only simulation interface.
     fn write_registers(&mut self, _: u8, _: u16, _: &[u16]) -> Result<(), Exception> {
         Err(Exception::IllegalAddress)
     }
@@ -226,6 +249,8 @@ mod tests {
     use super::*;
     use tibber_victron_ems_protocol_modbus::{Adu, Identity, respond};
 
+    /// Check that the plant counts PV once and accounts for losses in each conversion
+    /// direction.
     #[test]
     fn plant_counts_pv_once_and_accounts_for_conversion_losses() {
         let config = PlantConfig {
@@ -251,6 +276,7 @@ mod tests {
         );
     }
 
+    /// Check that simulated battery power respects state-of-charge and dynamic limits.
     #[test]
     fn clipping_respects_soc_and_dynamic_battery_limits() {
         let config = PlantConfig {
@@ -276,6 +302,7 @@ mod tests {
         assert_eq!(plant.telemetry().battery_power.watts(), 0);
     }
 
+    /// Check that the mock GX can report unavailable data and rejects writes.
     #[test]
     fn fake_gx_reports_unavailable_samples_and_rejects_writes() {
         let mut plant = Plant::new(PlantConfig::default()).unwrap();

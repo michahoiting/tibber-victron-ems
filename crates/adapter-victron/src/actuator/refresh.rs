@@ -1,5 +1,15 @@
-//! Scheduled control for the in-process GX fixture. All times are monotonic
-//! milliseconds supplied by the caller. The mock policy implies no device timeout.
+//! Check mock power feedback and schedule setpoint refreshes.
+//!
+//! A lease limits how long a dispatch request remains valid. A refresh repeats
+//! the last approved setpoint. It keeps the mock inverter informed while the
+//! lease is active. The caller supplies elapsed time in milliseconds from a
+//! monotonic clock.
+//!
+//! # Example
+//!
+//! Start a session and check its first measured power sample. A readback of
+//! the requested target alone does not confirm delivery. If the lease expires
+//! at the next refresh time, the session releases control at that time.
 
 use super::{Actuator, ActuatorError, ControlContract, MockGxExchange, State};
 use crate::telemetry::Sample;
@@ -22,6 +32,8 @@ pub struct RefreshPolicy {
 }
 
 impl RefreshPolicy {
+    /// Validate refresh timing in milliseconds and power tolerances in watts. Return no
+    /// policy if the windows overlap incorrectly or a value exceeds its supported range.
     pub fn new(
         interval_ms: u32,
         min_update_interval_ms: u32,
@@ -139,6 +151,7 @@ pub struct MockControl<'a, 'gate, G> {
 }
 
 impl<'a, 'gate, G: MockGxExchange> MockControl<'a, 'gate, G> {
+    /// Create a refresh controller that starts stopped and needs an explicit start.
     pub fn new(
         contract: ControlContract<'a>,
         gate: &'gate mut PhysicalWriteGate,
@@ -246,6 +259,8 @@ impl<'a, 'gate, G: MockGxExchange> MockControl<'a, 'gate, G> {
         }
     }
 
+    /// Stop future refreshes and request checked release. Further ticks cannot restart the
+    /// controller.
     pub fn stop(&mut self) -> CycleResult<G::Error> {
         if self.active.is_none() {
             return CycleResult::Inactive;
@@ -253,6 +268,7 @@ impl<'a, 'gate, G: MockGxExchange> MockControl<'a, 'gate, G> {
         self.stop_with(StopReason::OperatorStop)
     }
 
+    /// Check that dispatch intent, the plan, and fresh measured feedback still support control.
     fn validate(&self, cycle: &Cycle<'_>) -> Result<Setpoint, StopReason<G::Error>> {
         // Use the dispatch service's original deadline, independent of write refreshes.
         let intent = match cycle
@@ -306,6 +322,8 @@ impl<'a, 'gate, G: MockGxExchange> MockControl<'a, 'gate, G> {
         Ok(plan.setpoint)
     }
 
+    /// Check whether a fresh post-write observation confirms the expected response within
+    /// tolerance.
     fn response_matches(&self, response: ResponseFeedback, active: Active) -> bool {
         response.grid_import_watts.sampled_ms > active.target_since_ms
             && response.battery_power.sampled_ms > active.target_since_ms
@@ -320,6 +338,7 @@ impl<'a, 'gate, G: MockGxExchange> MockControl<'a, 'gate, G> {
             })
     }
 
+    /// Stop with the given reason and keep the result of the release attempt.
     fn stop_with(&mut self, reason: StopReason<G::Error>) -> CycleResult<G::Error> {
         self.stopped = true;
         self.active = None;

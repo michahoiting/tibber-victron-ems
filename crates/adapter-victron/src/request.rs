@@ -1,3 +1,14 @@
+//! Build and validate GX function 03 requests.
+//!
+//! Function 03 reads holding registers. Each register contains a 16-bit word.
+//! The transaction ID links one request to its response.
+//!
+//! # Example
+//!
+//! Request five words from address 840 on system unit 100. Check the
+//! transaction ID, unit ID and byte count before copying the words. A short
+//! reply leaves the caller's output unchanged.
+
 use tibber_victron_ems_protocol_modbus::{Adu, FramingError, Identity, MAX_READ_WORDS};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +30,7 @@ pub struct ReadHolding {
 }
 
 impl ReadHolding {
+    /// Describe a bounded read for the given Modbus unit and register range.
     pub fn new(transaction: u16, unit: u8, address: u16, words: u16) -> Result<Self, ReadError> {
         if words == 0 || usize::from(words) > MAX_READ_WORDS {
             return Err(ReadError::Quantity);
@@ -31,6 +43,7 @@ impl ReadHolding {
         })
     }
 
+    /// Encode the read request for the supplied transaction identifier.
     pub fn request(self) -> Adu {
         let [ah, al] = self.address.to_be_bytes();
         let [qh, ql] = self.words.to_be_bytes();
@@ -65,6 +78,8 @@ impl ReadHolding {
 mod tests {
     use super::*;
 
+    /// Check response identity, function, exception, and payload length before any output
+    /// changes.
     #[test]
     fn read_validates_identity_function_exception_and_length_before_copying() {
         let request = ReadHolding::new(1, 100, 842, 2).unwrap();
@@ -105,6 +120,7 @@ mod tests {
         assert_eq!(words, [0xFA24, 80]);
     }
 
+    /// Check that a request cannot exceed the Modbus quantity limit or address space.
     #[test]
     fn reads_cannot_exceed_quantity_or_address_bounds() {
         assert_eq!(ReadHolding::new(0, 100, 0, 0), Err(ReadError::Quantity));
