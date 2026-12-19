@@ -309,7 +309,6 @@ fn gateway_binary_rejects_simulator_commands() {
         &["serve"],
         &["diagnose"],
         &["serve-simulator"],
-        &["diagnose-simulator"],
         &["gateway", "--test-registers"],
     ] {
         let result = cli(None).args(args).output().unwrap();

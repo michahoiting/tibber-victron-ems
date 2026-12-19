@@ -69,16 +69,6 @@ flowchart LR
 
 **Purpose.** Check that the [read-only gateway](#read-only-s6-eh1p-gateway) serves measurements from the installed equipment. Set the [Bridge-facing port](#bridge-facing-modbus-port) for the installed Bridge. Use the [commissioning checklist](docs/research/commissioning-checklist.md) for the separate physical dispatch checks.
 
-### Standalone model diagnostics
-
-```mermaid
-flowchart LR
-    Command["diagnose-simulator"] -->|Samples once| Model["Battery and site model"]
-    Command -->|Prints then exits| Output["Terminal report"]
-```
-
-**Purpose.** Check the model's battery power, state of charge, grid power, solar production, and load in one snapshot. This command opens no Modbus listener.
-
 ## Linux simulation
 
 The simulator has its own Linux binary. See the [operating modes and terminology](docs/terminology.md) for the data sources and write policies.
@@ -87,7 +77,6 @@ Start a Solis-compatible simulator endpoint on `127.0.0.1:1502` and a read-only 
 
 ```sh
 cargo run --locked -p tibber-victron-ems-linux-simulator -- serve-simulator
-cargo run --locked -p tibber-victron-ems-linux-simulator -- diagnose-simulator --target-watts 1200
 ```
 
 Use `--help` for alternative ports, the connection limit, profiles, diagnostics and GX fault injection. When running multiple simulations, assign each instance its own `--test-id`. Both listeners bind to IPv4 loopback by default. The platform runs the plant model and opens no GX client connection.
@@ -166,7 +155,7 @@ The simulator and actuator test support use aggregate power limits. The gateway 
 
 The Linux commands and register generator use the Rust `log` facade with `env_logger`. Logs go to stderr. Help and diagnostic reports stay on stdout.
 
-The default level is `INFO`. On `serve-simulator` and `diagnose-simulator`, `--verbose` changes the default to `DEBUG`. An explicit `RUST_LOG` takes precedence. Examples include `RUST_LOG=warn` for warnings and errors, `RUST_LOG=trace` for framing and retry details, and `RUST_LOG=off` to silence logs. Use a module filter such as `RUST_LOG=info,tibber_victron_ems_linux::gx_client=trace` to follow one component.
+The default level is `INFO`. On `serve-simulator`, `--verbose` changes the default to `DEBUG`. An explicit `RUST_LOG` takes precedence. Examples include `RUST_LOG=warn` for warnings and errors, `RUST_LOG=trace` for framing and retry details, and `RUST_LOG=off` to silence logs. Use a module filter such as `RUST_LOG=info,tibber_victron_ems_linux::gx_client=trace` to follow one component.
 
 Ordinary logs can include transaction IDs, register addresses, exception codes and message lengths. They omit raw frames, register values and installation identifiers.
 

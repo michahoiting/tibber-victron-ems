@@ -8,7 +8,6 @@ Use the data source and the effect of a write to identify the operating mode.
 | `tibber-victron-ems-linux observe-gx` | A one-shot report from the configured GX | The command sends reads and opens no Solis listener. |
 | `tibber-victron-ems-linux validate-site-limits` | A local JSON file | The command opens no device connection. |
 | `tibber-victron-ems-linux-simulator serve-simulator` | A battery and site model | Rejects writes by default. With `--test-registers`, selected writes update local register storage. With `--simulate-dispatch`, the test dispatch path changes the modeled battery. |
-| `tibber-victron-ems-linux-simulator diagnose-simulator` | One sample from the battery and site model | The command opens no listener. |
 
 ## Terms to use
 

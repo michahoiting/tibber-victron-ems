@@ -20,7 +20,6 @@ use tibber_victron_ems_protocol_modbus::{
     words::{decode_scaled_i32, encode_i32, encode_u32},
 };
 
-pub const PROFILE_VERSION: u8 = 1;
 const IDENTITY_WORDS: usize = 15;
 const DISPATCH_ENABLE: u16 = 44100;
 const TARGET_FIRST: u16 = 44106;

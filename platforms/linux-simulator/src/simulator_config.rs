@@ -16,7 +16,7 @@ use tibber_victron_ems_plant_simulator::GxFault;
 use tibber_victron_ems_protocol_solis::Profile;
 
 pub const HELP: &str = "\
-Usage: tibber-victron-ems-linux-simulator <serve-simulator|diagnose-simulator> [options]
+Usage: tibber-victron-ems-linux-simulator serve-simulator [options]
 
 Options
   --solis-port PORT          Solis port (default 1502)
@@ -30,7 +30,7 @@ Options
   --gx-fault KIND            none, timeout, disconnect or unavailable
   --test-registers           Store test writes in the Solis register bank
   --simulate-dispatch        Apply test dispatch to the modeled battery
-  --log-modbus-frames        Include full Modbus ADUs at TRACE (serve-simulator only)
+  --log-modbus-frames        Include full Modbus ADUs at TRACE
   --verbose                  Default to DEBUG logs (RUST_LOG takes precedence)
   --help                     Show this help
 ";
@@ -38,7 +38,6 @@ Options
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Invoked {
     Serve,
-    Diagnostics,
     Help,
 }
 
@@ -88,23 +87,12 @@ impl SimulatorConfig {
     /// Parse simulation options and check that the selected profile, bind address, and peer
     /// are compatible.
     pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<(Invoked, Self)> {
-        let mut args = args.into_iter().peekable();
-        let invoked = match args.peek().map(String::as_str) {
-            Some("serve-simulator") => {
-                args.next();
-                Invoked::Serve
-            }
-            Some("diagnose-simulator") => {
-                args.next();
-                Invoked::Diagnostics
-            }
-            Some("--help" | "-h") => Invoked::Help,
-            _ => {
-                return Err(invalid(
-                    "expected serve-simulator or diagnose-simulator; use --help",
-                ));
-            }
-        };
+        let mut args = args.into_iter();
+        match args.next().as_deref() {
+            Some("serve-simulator") => {}
+            Some("--help" | "-h") => return Ok((Invoked::Help, Self::default())),
+            _ => return Err(invalid("expected serve-simulator; use --help")),
+        }
         let mut config = Self::default();
         let mut bridge_bind = None;
         let mut bridge_peer = None;
@@ -152,7 +140,7 @@ impl SimulatorConfig {
         config.bridge_test = match (bridge_bind, bridge_peer) {
             (None, None) => None,
             (Some(bind_ip), Some(peer_ip)) => {
-                if invoked != Invoked::Serve || config.profile != Profile::SinglePhase {
+                if config.profile != Profile::SinglePhase {
                     return Err(invalid(
                         "Bridge test requires serve-simulator with the eh1p profile",
                     ));
@@ -178,17 +166,12 @@ impl SimulatorConfig {
         if !(1..=64).contains(&config.max_clients) {
             return Err(invalid("max clients must be between 1 and 64"));
         }
-        if config.simulate_dispatch
-            && (config.test_registers || config.target_watts != 0 || invoked != Invoked::Serve)
-        {
+        if config.simulate_dispatch && (config.test_registers || config.target_watts != 0) {
             return Err(invalid(
                 "--simulate-dispatch requires serve-simulator and a neutral initial target, with --test-registers off",
             ));
         }
-        if config.log_modbus_frames && invoked != Invoked::Serve {
-            return Err(invalid("--log-modbus-frames requires serve-simulator"));
-        }
-        Ok((invoked, config))
+        Ok((Invoked::Serve, config))
     }
 }
 
@@ -252,7 +235,6 @@ mod tests {
                 "--profile",
                 "eh3p",
             ],
-            vec!["diagnose-simulator", bind, host, peer, bridge],
         ] {
             assert!(parse(&args).is_err(), "{args:?}");
         }
@@ -292,10 +274,6 @@ mod tests {
                 .map(String::from)
             )
             .is_err()
-        );
-        assert!(
-            SimulatorConfig::parse(["diagnose-simulator", "--simulate-dispatch"].map(String::from))
-                .is_err()
         );
         for args in [
             ["--max-clients", "0"],
