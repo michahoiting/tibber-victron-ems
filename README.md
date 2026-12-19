@@ -25,6 +25,71 @@ Install the stable Rust toolchain with rustfmt, Clippy and the `riscv32imac-unkn
 
 The [register registry](config/register-registry.json) records the project's reviewed Victron selections, Solis candidates and evidence. To regenerate the Victron definitions from the [vendored snapshot](vendor/victron/dbus_modbustcp/SOURCE.md), run `cargo run --locked --offline -p victron-register-generator` after the dependencies are available. Review generated changes and the corresponding source evidence together.
 
+## Deployment and test setups
+
+The diagrams show which client connects to each listener and where the measurements come from. A **Bridge tester** is a scripted Modbus client that sends the same kinds of requests as the Tibber Bridge.
+
+### Bridge tester with the gateway and a simulated battery
+
+```mermaid
+flowchart LR
+    Tester["Bridge tester"] -->|Solis Modbus TCP| Gateway["Linux gateway<br/>127.0.0.1:1504"]
+    Gateway -->|GX Modbus TCP reads| GX["Simulated GX<br/>127.0.0.1:1503"]
+    GX --- Model["Battery and site model"]
+```
+
+**Purpose.** Check the gateway's Solis replies using repeatable inputs from the battery model. Test onboarding reads, telemetry, and write rejection without hardware. The existing [automated gateway tests](platforms/linux/src/gateway/tests.rs) use a scripted Bridge client and a GX register fixture.
+
+For the model-backed setup, run the two commands below in separate terminals. Point the tester at port 1504. The simulator also opens its own Solis listener on port 1502 for direct tests.
+
+```sh
+cargo run --locked -p tibber-victron-ems-linux-simulator -- serve-simulator
+cargo run --locked -p tibber-victron-ems-linux -- \
+  gateway --gx-address 127.0.0.1:1503 --solis-port 1504
+```
+
+### Real Tibber Bridge with the gateway and a simulated battery
+
+```mermaid
+flowchart LR
+    Bridge["Real Tibber Bridge"] -->|Solis Modbus TCP on the LAN| Gateway["Linux gateway<br/>Private LAN listener"]
+    Gateway -->|GX Modbus TCP reads on loopback| GX["Simulated GX<br/>127.0.0.1:1503"]
+    GX --- Model["Battery and site model"]
+```
+
+**Purpose.** Check onboarding and telemetry with the installed Bridge while keeping the battery behavior repeatable. Run the simulator on the gateway host. Give the gateway a LAN listener with `--solis-bind` and limit access to the Bridge IP with `--bridge-peer`. The gateway still reads the simulated GX on loopback and rejects writes from the Bridge.
+
+### Real Tibber Bridge directly connected to the simulator
+
+```mermaid
+flowchart LR
+    Bridge["Real Tibber Bridge"] -->|Solis Modbus TCP on the isolated LAN| Solis["Simulator Solis listener"]
+    Solis --- Model["Battery and site model"]
+```
+
+**Purpose.** Check which Modbus requests the Bridge sends and how it handles the simulator's replies. Use the [isolated Bridge test](#isolated-s6-eh1p-bridge-test) to expose the simulator's Solis listener to the approved Bridge IP. The simulator's GX listener stays on loopback.
+
+### Real Tibber Bridge with the gateway and physical equipment
+
+```mermaid
+flowchart LR
+    Bridge["Real Tibber Bridge"] -->|Solis Modbus TCP| Gateway["Linux gateway"]
+    Gateway -->|GX Modbus TCP reads| GX["Victron Cerbo GX"]
+    GX --- Plant["Multi RS, battery, and site meters"]
+```
+
+**Purpose.** Check that the [read-only gateway](#read-only-s6-eh1p-gateway) serves measurements from the installed equipment. Use the [commissioning checklist](docs/research/commissioning-checklist.md) for the separate physical dispatch checks.
+
+### Standalone model diagnostics
+
+```mermaid
+flowchart LR
+    Command["diagnose-simulator"] -->|Samples once| Model["Battery and site model"]
+    Command -->|Prints then exits| Output["Terminal report"]
+```
+
+**Purpose.** Check the model's battery power, state of charge, grid power, solar production, and load in one snapshot. This command opens no Modbus listener.
+
 ## Linux simulation
 
 The simulator has its own Linux binary. See the [operating modes and terminology](docs/terminology.md) for the data sources and write policies.
