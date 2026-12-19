@@ -13,7 +13,6 @@
 use crate::{
     gx_client::{GxClient, GxError},
     gx_observe::{unit_number, validate_endpoint},
-    server::{Endpoint, serve_endpoint},
     site_limits,
 };
 use log::{info, warn};
@@ -32,11 +31,11 @@ use tibber_victron_ems_adapter_victron::{
     },
 };
 use tibber_victron_ems_application::SiteConfig;
+use tibber_victron_ems_linux_modbus::{ConnectionFault, Endpoint, serve_endpoint};
 use tibber_victron_ems_protocol_modbus::{Adu, respond};
 use tibber_victron_ems_protocol_solis::{
-    DispatchRegisters, Eh1pReadback, Profile, SimulationRegisters, Telemetry,
+    DispatchRegisters, Eh1pReadback, Profile, SolisRegisterBank, Telemetry,
 };
-use tibber_victron_ems_simulator::GxFault;
 use tokio::{
     net::TcpListener,
     sync::Semaphore,
@@ -65,7 +64,7 @@ const POLL_PERIOD: Duration = Duration::from_secs(1);
 const POLL_TIMEOUT: Duration = Duration::from_secs(4);
 const MAX_AGE_SECONDS: u64 = 10;
 
-pub(crate) struct Config {
+pub(crate) struct GatewayConfig {
     pub gx: SocketAddr,
     pub bind: Ipv4Addr,
     pub port: u16,
@@ -78,7 +77,7 @@ pub(crate) struct Config {
     pub log_modbus_frames: bool,
 }
 
-impl Config {
+impl GatewayConfig {
     /// Parse gateway options and validate the combination of listening, peer, and GX
     /// settings.
     pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<Option<Self>> {
@@ -202,7 +201,7 @@ fn invalid(message: &str) -> io::Error {
 }
 
 struct GatewayRegisters {
-    solis: SimulationRegisters,
+    solis: SolisRegisterBank,
     latest: Option<Telemetry>,
 }
 
@@ -210,12 +209,12 @@ impl GatewayRegisters {
     /// Create an S6-EH1P register bank with the configured readback and no initial telemetry.
     fn new(readback: Eh1pReadback) -> Self {
         Self {
-            solis: SimulationRegisters::new(
+            solis: SolisRegisterBank::new(
                 Profile::SinglePhase,
                 1,
                 "linux-gateway",
                 MAX_AGE_SECONDS,
-                DispatchRegisters::Hidden,
+                DispatchRegisters::ReadOnly,
             )
             .expect("fixed S6-EH1P identity and register configuration")
             .with_eh1p_readback(readback),
@@ -237,13 +236,13 @@ impl GatewayRegisters {
 }
 
 /// Start the configured gateway listener and the GX polling loop.
-pub(crate) async fn run(config: Config) -> io::Result<()> {
+pub(crate) async fn run(config: GatewayConfig) -> io::Result<()> {
     let listener = TcpListener::bind((config.bind, config.port)).await?;
     run_bound(config, listener).await
 }
 
 /// Serve Bridge clients on the bound listener while a separate task polls the GX.
-async fn run_bound(config: Config, listener: TcpListener) -> io::Result<()> {
+async fn run_bound(config: GatewayConfig, listener: TcpListener) -> io::Result<()> {
     let solis = listener.local_addr()?;
     let gate = SiteConfig {
         bridge_listen: Some(solis),
@@ -269,7 +268,7 @@ async fn run_bound(config: Config, listener: TcpListener) -> io::Result<()> {
             config.log_modbus_frames,
             || {
                 let bank = Arc::clone(&bank);
-                (GxFault::None, move |request: &Adu| {
+                (ConnectionFault::None, move |request: &Adu| {
                     bank.lock()
                         .expect("gateway registers mutex")
                         .respond(request, start.elapsed().as_secs())
@@ -283,7 +282,7 @@ async fn run_bound(config: Config, listener: TcpListener) -> io::Result<()> {
 
 /// Poll the GX for updated telemetry until the gateway stops.
 async fn poll_gx(
-    config: &Config,
+    config: &GatewayConfig,
     start: Instant,
     bank: &Mutex<GatewayRegisters>,
 ) -> io::Result<()> {
@@ -326,7 +325,7 @@ async fn poll_gx(
 /// Keep values from optional battery and PV units unavailable if their reads fail.
 async fn read_telemetry(
     client: &mut GxClient,
-    config: &Config,
+    config: &GatewayConfig,
     sampled: Duration,
 ) -> Result<Telemetry, GxError> {
     let sampled_ms = sampled.as_millis() as u64;

@@ -1,0 +1,18 @@
+[package]
+name = "tibber-victron-ems-linux-simulator"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+env_logger.workspace = true
+log.workspace = true
+tibber-victron-ems-domain = { path = "../../crates/domain" }
+tibber-victron-ems-linux-modbus = { path = "../linux-modbus" }
+tibber-victron-ems-protocol-modbus = { path = "../../crates/protocol-modbus" }
+tibber-victron-ems-protocol-solis = { path = "../../crates/protocol-solis" }
+tibber-victron-ems-simulator = { path = "../../crates/simulator" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+
+[dev-dependencies]
+tibber-victron-ems-application = { path = "../../crates/application" }

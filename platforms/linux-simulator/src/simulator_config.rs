@@ -16,21 +16,21 @@ use tibber_victron_ems_protocol_solis::Profile;
 use tibber_victron_ems_simulator::GxFault;
 
 pub const HELP: &str = "\
-Usage: tibber-victron-ems-linux [serve|gateway|diagnose|observe-gx|validate-site-limits] [options]
+Usage: tibber-victron-ems-linux-simulator <serve-simulator|diagnose-simulator> [options]
 
 Options
   --solis-port PORT          Solis port (default 1502)
   --bridge-test-bind IP      Private IPv4 address for an isolated EH1P simulation
   --bridge-test-peer IP      Sole allowed client IPv4 address (requires --bridge-test-bind)
-  --gx-port PORT             Loopback fake GX port (default 1503)
+  --gx-port PORT             Loopback simulated GX port (default 1503)
   --max-clients COUNT        Combined connection limit, 1–64 (default 8)
   --profile eh1p|eh3p        Experimental profile (default eh1p)
   --test-id IDENTIFIER       Local identity suffix (default lab-01)
   --target-watts WATTS       Synthetic battery target (default 0)
   --gx-fault KIND            none, timeout, disconnect or unavailable
-  --test-registers           Expose virtual dispatch storage in the Solis bank
-  --simulate-dispatch        Apply lab-only dispatch to the simulated battery
-  --log-modbus-frames        Include full Modbus ADUs at TRACE (serve only)
+  --test-registers           Store test writes in the Solis register bank
+  --simulate-dispatch        Apply test dispatch to the modeled battery
+  --log-modbus-frames        Include full Modbus ADUs at TRACE (serve-simulator only)
   --verbose                  Default to DEBUG logs (RUST_LOG takes precedence)
   --help                     Show this help
 ";
@@ -49,7 +49,7 @@ pub struct BridgeTest {
 }
 
 #[derive(Clone, Debug)]
-pub struct Config {
+pub struct SimulatorConfig {
     pub solis_port: u16,
     pub bridge_test: Option<BridgeTest>,
     pub gx_port: u16,
@@ -64,7 +64,7 @@ pub struct Config {
     pub log_modbus_frames: bool,
 }
 
-impl Default for Config {
+impl Default for SimulatorConfig {
     /// Return the default simulation configuration with local listening.
     fn default() -> Self {
         Self {
@@ -84,21 +84,26 @@ impl Default for Config {
     }
 }
 
-impl Config {
+impl SimulatorConfig {
     /// Parse simulation options and check that the selected profile, bind address, and peer
     /// are compatible.
     pub fn parse(args: impl IntoIterator<Item = String>) -> io::Result<(Invoked, Self)> {
         let mut args = args.into_iter().peekable();
         let invoked = match args.peek().map(String::as_str) {
-            Some("serve") => {
+            Some("serve-simulator") => {
                 args.next();
                 Invoked::Serve
             }
-            Some("diagnose") => {
+            Some("diagnose-simulator") => {
                 args.next();
                 Invoked::Diagnostics
             }
-            _ => Invoked::Serve,
+            Some("--help" | "-h") => Invoked::Help,
+            _ => {
+                return Err(invalid(
+                    "expected serve-simulator or diagnose-simulator; use --help",
+                ));
+            }
         };
         let mut config = Self::default();
         let mut bridge_bind = None;
@@ -148,7 +153,9 @@ impl Config {
             (None, None) => None,
             (Some(bind_ip), Some(peer_ip)) => {
                 if invoked != Invoked::Serve || config.profile != Profile::SinglePhase {
-                    return Err(invalid("Bridge test requires serve with the eh1p profile"));
+                    return Err(invalid(
+                        "Bridge test requires serve-simulator with the eh1p profile",
+                    ));
                 }
                 if !(bind_ip.is_private() && peer_ip.is_private()
                     || bind_ip.is_loopback() && peer_ip.is_loopback())
@@ -166,7 +173,7 @@ impl Config {
             }
         };
         if config.solis_port != 0 && config.solis_port == config.gx_port {
-            return Err(invalid("Solis and fake GX require distinct ports"));
+            return Err(invalid("Solis and simulated GX require distinct ports"));
         }
         if !(1..=64).contains(&config.max_clients) {
             return Err(invalid("max clients must be between 1 and 64"));
@@ -175,11 +182,11 @@ impl Config {
             && (config.test_registers || config.target_watts != 0 || invoked != Invoked::Serve)
         {
             return Err(invalid(
-                "--simulate-dispatch requires serve and a neutral initial target, with --test-registers off",
+                "--simulate-dispatch requires serve-simulator and a neutral initial target, with --test-registers off",
             ));
         }
         if config.log_modbus_frames && invoked != Invoked::Serve {
-            return Err(invalid("--log-modbus-frames requires serve"));
+            return Err(invalid("--log-modbus-frames requires serve-simulator"));
         }
         Ok((invoked, config))
     }
@@ -216,9 +223,9 @@ mod tests {
         let peer = "--bridge-test-peer";
         let host = "192.168.10.20";
         let bridge = "192.168.10.30";
-        let parse = |args: &[&str]| Config::parse(args.iter().map(|arg| (*arg).into()));
+        let parse = |args: &[&str]| SimulatorConfig::parse(args.iter().map(|arg| (*arg).into()));
 
-        let (_, config) = parse(&["serve", bind, host, peer, bridge]).unwrap();
+        let (_, config) = parse(&["serve-simulator", bind, host, peer, bridge]).unwrap();
         assert_eq!(
             config.bridge_test,
             Some(BridgeTest {
@@ -226,18 +233,26 @@ mod tests {
                 peer_ip: bridge.parse().unwrap(),
             })
         );
-        assert!(parse(&["serve", bind, "127.0.0.1", peer, "127.0.0.2"]).is_ok());
+        assert!(parse(&["serve-simulator", bind, "127.0.0.1", peer, "127.0.0.2"]).is_ok());
 
         for args in [
-            vec!["serve", bind, host],
-            vec!["serve", peer, bridge],
-            vec!["serve", bind, "0.0.0.0", peer, bridge],
-            vec!["serve", bind, "8.8.8.8", peer, bridge],
-            vec!["serve", bind, host, peer, "8.8.8.8"],
-            vec!["serve", bind, host, peer, "127.0.0.1"],
-            vec!["serve", bind, host, peer, "not-an-address"],
-            vec!["serve", bind, host, peer, bridge, "--profile", "eh3p"],
-            vec!["diagnose", bind, host, peer, bridge],
+            vec!["serve-simulator", bind, host],
+            vec!["serve-simulator", peer, bridge],
+            vec!["serve-simulator", bind, "0.0.0.0", peer, bridge],
+            vec!["serve-simulator", bind, "8.8.8.8", peer, bridge],
+            vec!["serve-simulator", bind, host, peer, "8.8.8.8"],
+            vec!["serve-simulator", bind, host, peer, "127.0.0.1"],
+            vec!["serve-simulator", bind, host, peer, "not-an-address"],
+            vec![
+                "serve-simulator",
+                bind,
+                host,
+                peer,
+                bridge,
+                "--profile",
+                "eh3p",
+            ],
+            vec!["diagnose-simulator", bind, host, peer, bridge],
         ] {
             assert!(parse(&args).is_err(), "{args:?}");
         }
@@ -246,7 +261,7 @@ mod tests {
     /// Check local defaults and rejection of invalid options.
     #[test]
     fn configuration_defaults_are_local_and_invalid_options_are_rejected() {
-        let (_, defaults) = Config::parse([]).unwrap();
+        let (_, defaults) = SimulatorConfig::parse(["serve-simulator".into()]).unwrap();
         assert_eq!(
             (defaults.solis_port, defaults.gx_port, defaults.max_clients),
             (1502, 1503, 8)
@@ -255,19 +270,33 @@ mod tests {
         assert!(!defaults.test_registers);
         assert!(!defaults.simulate_dispatch);
         assert!(
-            Config::parse(["serve", "--simulate-dispatch"].map(String::from))
+            SimulatorConfig::parse(["serve-simulator", "--simulate-dispatch"].map(String::from))
                 .unwrap()
                 .1
                 .simulate_dispatch
         );
         assert!(
-            Config::parse(["--simulate-dispatch", "--test-registers"].map(String::from)).is_err()
+            SimulatorConfig::parse(
+                ["serve-simulator", "--simulate-dispatch", "--test-registers"].map(String::from)
+            )
+            .is_err()
         );
         assert!(
-            Config::parse(["--simulate-dispatch", "--target-watts", "600"].map(String::from))
+            SimulatorConfig::parse(
+                [
+                    "serve-simulator",
+                    "--simulate-dispatch",
+                    "--target-watts",
+                    "600"
+                ]
+                .map(String::from)
+            )
+            .is_err()
+        );
+        assert!(
+            SimulatorConfig::parse(["diagnose-simulator", "--simulate-dispatch"].map(String::from))
                 .is_err()
         );
-        assert!(Config::parse(["diagnose", "--simulate-dispatch"].map(String::from)).is_err());
         for args in [
             ["--max-clients", "0"],
             ["--max-clients", "65"],
@@ -275,7 +304,15 @@ mod tests {
             ["--profile", "unknown"],
             ["--gx-fault", "unknown"],
         ] {
-            assert!(Config::parse(args.map(String::from)).is_err());
+            assert!(
+                SimulatorConfig::parse(
+                    ["serve-simulator"]
+                        .into_iter()
+                        .chain(args)
+                        .map(String::from)
+                )
+                .is_err()
+            );
         }
     }
 }

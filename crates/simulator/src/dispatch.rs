@@ -25,7 +25,7 @@ pub enum WordOrder {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SyntheticProfile {
+pub struct TestDispatchProfile {
     pub word_order: WordOrder,
     pub watts_per_unit: NonZeroU32,
     pub active_mode: u16,
@@ -72,16 +72,16 @@ pub enum SyntheticError {
     Dispatch(WriteError),
 }
 
-pub struct SyntheticDispatch {
-    profile: SyntheticProfile,
+pub struct TestDispatch {
+    profile: TestDispatchProfile,
     service: Dispatch,
 }
 
-impl SyntheticDispatch {
+impl TestDispatch {
     /// Initialize simulated dispatch using the selected register profile and operating
     /// limits.
     pub fn new(
-        profile: SyntheticProfile,
+        profile: TestDispatchProfile,
         limits: DispatchLimits,
         now: Tick,
     ) -> Result<Self, ProfileError> {
@@ -97,7 +97,7 @@ impl SyntheticDispatch {
         })
     }
 
-    /// Validate and process the virtual write through the simulator register mapping.
+    /// Validate and process the test dispatch write through the simulator register mapping.
     pub fn write(
         &mut self,
         now: Tick,
@@ -211,9 +211,9 @@ mod tests {
     }
 
     /// Create the register profile used by the dispatch tests.
-    fn profile(order: WordOrder, scale: u32) -> SyntheticProfile {
+    fn profile(order: WordOrder, scale: u32) -> TestDispatchProfile {
         // Deliberately local values. They are not claimed to be Solis mappings.
-        SyntheticProfile {
+        TestDispatchProfile {
             word_order: order,
             watts_per_unit: NonZeroU32::new(scale).unwrap(),
             active_mode: 9,
@@ -250,7 +250,7 @@ mod tests {
                 -2500,
             ),
         ] {
-            let mut simulation = SyntheticDispatch::new(profile, limits(), tick(0)).unwrap();
+            let mut simulation = TestDispatch::new(profile, limits(), tick(0)).unwrap();
             assert_eq!(simulation.write(tick(1), SyntheticWrite::Enable), Ok(None));
             assert_eq!(
                 simulation.write(tick(2), commit(9, 0x22, SyntheticTarget::Complete(words))),
@@ -272,8 +272,7 @@ mod tests {
     #[test]
     fn unsupported_partial_and_overflowing_transactions_preserve_complete_command() {
         let mut simulation =
-            SyntheticDispatch::new(profile(WordOrder::HighWordFirst, 10), limits(), tick(0))
-                .unwrap();
+            TestDispatch::new(profile(WordOrder::HighWordFirst, 10), limits(), tick(0)).unwrap();
         simulation.write(tick(1), SyntheticWrite::Enable).unwrap();
         simulation
             .write(
@@ -325,8 +324,7 @@ mod tests {
     #[test]
     fn standby_mode_must_match_the_profile() {
         let mut simulation =
-            SyntheticDispatch::new(profile(WordOrder::HighWordFirst, 10), limits(), tick(0))
-                .unwrap();
+            TestDispatch::new(profile(WordOrder::HighWordFirst, 10), limits(), tick(0)).unwrap();
         simulation.write(tick(1), SyntheticWrite::Enable).unwrap();
         simulation
             .write(

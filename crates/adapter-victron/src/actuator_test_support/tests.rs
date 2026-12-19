@@ -64,8 +64,8 @@ fn evidence(service: Service, unit: u8) -> InverterEvidence<'static> {
 }
 
 /// Build the shared mock evidence used by actuator tests.
-fn fixture_evidence() -> MockContractEvidence {
-    MockContractEvidence {
+fn fixture_evidence() -> ActuatorTestEvidence {
+    ActuatorTestEvidence {
         gx_firmware: FW,
         ac_connected_units: 1,
         max_import_watts: 1500,
@@ -77,7 +77,7 @@ fn fixture_evidence() -> MockContractEvidence {
 
 /// Construct the test register contract with the selected encoding and operation.
 fn contract() -> ControlContract<'static> {
-    ControlContract::for_mock(&evidence(MULTI, 40), &[MULTI], fixture_evidence()).unwrap()
+    ControlContract::for_test(&evidence(MULTI, 40), &[MULTI], fixture_evidence()).unwrap()
 }
 
 /// Create a control gate with the prerequisites that these tests need.
@@ -211,7 +211,7 @@ impl Registers for MockGx {
     }
 }
 
-impl MockGxExchange for &RefCell<MockGx> {
+impl ActuatorTestTransport for &RefCell<MockGx> {
     type Error = ();
     /// Route each request through the mock server and inject the configured exchange
     /// behavior.
@@ -271,7 +271,7 @@ fn rejects_missing_ambiguous_or_mismatched_capabilities() {
         status: Capability::MappedOnly,
     });
     let error = |input: &InverterEvidence<'_>, inventory: &[Service]| {
-        ControlContract::for_mock(input, inventory, fixture_evidence()).unwrap_err()
+        ControlContract::for_test(input, inventory, fixture_evidence()).unwrap_err()
     };
     assert_eq!(
         error(&input, &[MULTI]),
@@ -355,10 +355,10 @@ fn sends_atomic_signed_targets_and_restores_native_mode() {
 fn ac_system_submits_a_single_aggregate_target_with_contract_polarity() {
     let fixture = RefCell::new(MockGx::new(100, 4921));
     let mut gate = gate(true, 800);
-    let contract = ControlContract::for_mock(
+    let contract = ControlContract::for_test(
         &evidence(AC_SYSTEM, 100),
         &[AC_SYSTEM],
-        MockContractEvidence {
+        ActuatorTestEvidence {
             ac_connected_units: 2,
             setpoint_sign: SetpointSign::PositiveExport,
             ..fixture_evidence()

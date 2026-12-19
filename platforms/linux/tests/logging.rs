@@ -35,27 +35,6 @@ fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
 }
 
-/// Check that verbosity sets the default filter and that the environment can override it.
-#[test]
-fn verbose_sets_default_filter_and_environment_overrides_it() {
-    let ordinary = cli(None).arg("diagnose").output().unwrap();
-    let verbose = cli(None).args(["diagnose", "--verbose"]).output().unwrap();
-    let override_filter = cli(Some("warn"))
-        .args(["diagnose", "--verbose"])
-        .output()
-        .unwrap();
-
-    for result in [&ordinary, &verbose, &override_filter] {
-        assert!(result.status.success(), "{}", stderr(result));
-        assert!(result.stdout.starts_with(b"mode=simulation profile="));
-        assert_eq!(ordinary.stdout, result.stdout);
-    }
-    assert!(ordinary.stderr.is_empty());
-    assert!(override_filter.stderr.is_empty());
-    assert!(stderr(&verbose).contains("DEBUG"));
-    assert!(stderr(&verbose).contains("Collecting simulator diagnostics"));
-}
-
 /// Check that help and invocation errors retain their expected output channels and exit
 /// codes.
 #[test]
@@ -320,4 +299,21 @@ async fn observe(filter: Option<&str>, reject_required_read: bool, options: &[&s
         .unwrap()
         .unwrap();
     result
+}
+
+/// Confirm that unsupported invocations fail before a listener can start.
+#[test]
+fn gateway_binary_rejects_simulator_commands() {
+    for args in [
+        &[][..],
+        &["serve"],
+        &["diagnose"],
+        &["serve-simulator"],
+        &["diagnose-simulator"],
+        &["gateway", "--test-registers"],
+    ] {
+        let result = cli(None).args(args).output().unwrap();
+        assert_eq!(result.status.code(), Some(1), "{args:?}");
+        assert!(result.stdout.is_empty(), "{args:?}");
+    }
 }

@@ -8,6 +8,8 @@ members = [
     "crates/simulator",
     "crates/victron-registers",
     "platforms/linux",
+    "platforms/linux-modbus",
+    "platforms/linux-simulator",
     "tools/victron-register-generator",
 ]
 resolver = "3"

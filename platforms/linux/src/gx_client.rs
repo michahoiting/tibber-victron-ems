@@ -10,12 +10,12 @@
 //! and starts a new exchange after backoff. It accepts a reply only if its
 //! transaction and unit match the new request.
 
-use crate::modbus_log::{Direction, FrameLog};
 use log::{debug, trace};
 use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 use tibber_victron_ems_adapter_victron::{ReadError, ReadHolding};
+use tibber_victron_ems_linux_modbus::modbus_log::{Direction, FrameLog};
 use tibber_victron_ems_protocol_modbus::{Adu, FramingError, MAX_ADU_BYTES, StreamDecoder};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -198,7 +198,7 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
     use tibber_victron_ems_protocol_modbus::{Adu, Identity, respond};
-    use tibber_victron_ems_simulator::{FakeGx, Plant, PlantConfig};
+    use tibber_victron_ems_simulator::{Plant, PlantConfig, SimulatedGxRegisters};
     use tokio::net::TcpListener;
 
     /// Read a complete test request from the socket for a scripted GX reply.
@@ -227,7 +227,7 @@ mod tests {
             let plant = Plant::new(PlantConfig::default()).unwrap();
             for _ in 0..3 {
                 let request = receive_request(&mut socket).await;
-                let reply = respond(&request, &mut FakeGx(&plant));
+                let reply = respond(&request, &mut SimulatedGxRegisters(&plant));
                 socket.write_all(reply.as_bytes()).await.unwrap();
             }
         });

@@ -12,7 +12,7 @@
 
 use crate::{
     GxFault, Plant,
-    dispatch::{SyntheticDispatch, SyntheticProfile, WordOrder},
+    dispatch::{TestDispatch, TestDispatchProfile, WordOrder},
 };
 use core::num::NonZeroU32;
 use tibber_victron_ems_application::{
@@ -29,7 +29,7 @@ const ACTIVE: u16 = 9;
 const STANDBY: u16 = 7;
 
 pub struct ControlledDispatch {
-    dispatch: SyntheticDispatch,
+    dispatch: TestDispatch,
     controller: Controller,
     last_step_ms: u64,
     last_suspension: Option<Release>,
@@ -61,7 +61,7 @@ impl ControlledDispatch {
             pv_reserve_watts: 50,
             min_discharge_efficiency_per_mille: plant.efficiency_per_mille,
         };
-        let profile = SyntheticProfile {
+        let profile = TestDispatchProfile {
             word_order: WordOrder::HighWordFirst,
             watts_per_unit: NonZeroU32::MIN,
             active_mode: ACTIVE,
@@ -77,7 +77,7 @@ impl ControlledDispatch {
         )
         .expect("fixed synthetic lease");
         Self {
-            dispatch: SyntheticDispatch::new(profile, limits, Tick::from_wrapping_millis(0))
+            dispatch: TestDispatch::new(profile, limits, Tick::from_wrapping_millis(0))
                 .expect("distinct synthetic profile codes"),
             controller: Controller::new(site, tuning)
                 .expect("validated plant limits and fixed tuning"),
