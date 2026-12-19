@@ -16,7 +16,7 @@ The [register registry](config/register-registry.json) records the source and st
 
 ## Deployment and test setups
 
-The diagrams show which client connects to each listener and where the measurements come from. A **Bridge tester** is a scripted Modbus client that sends the same kinds of requests as the Tibber Bridge.
+The diagrams show which client connects to each listener and where the measurements come from. A **Bridge tester** is a scripted Modbus client that sends the same kinds of requests as the Tibber Bridge. See the [Modbus read and write design](docs/read-write-design.md) for request sequences and register handling in each setup.
 
 ### Bridge tester with the gateway and a simulated battery
 
