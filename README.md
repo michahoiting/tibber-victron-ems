@@ -57,7 +57,7 @@ flowchart LR
     GX --- Model["Battery and site model"]
 ```
 
-**Purpose.** Check onboarding and telemetry with the installed Bridge while keeping the battery behavior repeatable. Run the simulator on the gateway host. Give the gateway a LAN listener with `--solis-bind` and limit access to the Bridge IP with `--bridge-peer`. The gateway still reads the simulated GX on loopback and rejects writes from the Bridge.
+**Purpose.** Check onboarding and telemetry with the installed Bridge while keeping the battery behavior repeatable. Run the simulator on the gateway host. Give the gateway a LAN listener with `--solis-bind` and limit access to the Bridge IP with `--bridge-peer`. Use the [Bridge-facing port](#bridge-facing-modbus-port) expected by the installed Bridge. The gateway still reads the simulated GX on loopback and rejects writes from the Bridge.
 
 ### Real Tibber Bridge directly connected to the simulator
 
@@ -67,7 +67,7 @@ flowchart LR
     Solis --- Model["Battery and site model"]
 ```
 
-**Purpose.** Check which Modbus requests the Bridge sends and how it handles the simulator's replies. Use the [isolated Bridge test](#isolated-s6-eh1p-bridge-test) to expose the simulator's Solis listener to the approved Bridge IP. The simulator's GX listener stays on loopback.
+**Purpose.** Check which Modbus requests the Bridge sends and how it handles the simulator's replies. Use the [isolated Bridge test](#isolated-s6-eh1p-bridge-test) to expose the simulator's Solis listener to the approved Bridge IP. The simulator's GX listener stays on loopback. The direct Solis profile returns exception `0x02` for some captured onboarding reads, including FC04 at 33000 (20 words) and FC03 at 43010 (15 words). Use the [gateway-backed setup](#real-tibber-bridge-with-the-gateway-and-a-simulated-battery) to replay the reviewed onboarding sequence with complete replies.
 
 ### Real Tibber Bridge with the gateway and physical equipment
 
@@ -78,7 +78,7 @@ flowchart LR
     GX --- Plant["Multi RS, battery, and site meters"]
 ```
 
-**Purpose.** Check that the [read-only gateway](#read-only-s6-eh1p-gateway) serves measurements from the installed equipment. Use the [commissioning checklist](docs/research/commissioning-checklist.md) for the separate physical dispatch checks.
+**Purpose.** Check that the [read-only gateway](#read-only-s6-eh1p-gateway) serves measurements from the installed equipment. Set the [Bridge-facing port](#bridge-facing-modbus-port) for the installed Bridge. Use the [commissioning checklist](docs/research/commissioning-checklist.md) for the separate physical dispatch checks.
 
 ### Standalone model diagnostics
 
@@ -109,14 +109,18 @@ The experimental Solis profile exposes identity and the modeled telemetry subset
 
 ## Isolated S6-EH1P Bridge test
 
-For an authorized isolated test, set both the Linux test address and the single permitted Bridge address. Replace the example addresses with those on the isolated test network.
+### Bridge-facing Modbus port
+
+The [installed Bridge capture](docs/research/bridge-interoperability.md#first-installed-bridge-capture) used TCP port 502. Set `--solis-port 502` for that Bridge on either the simulator or the gateway. Port 1502 is the default for local test clients. Confirm the selected port is available and the Linux process can bind it.
+
+For an authorized direct simulator test, set both the Linux test address and the single permitted Bridge address. Replace the example addresses with those on the isolated test network.
 
 ```bash
 umask 077
 RUST_LOG=info,modbus_frames=trace RUST_LOG_STYLE=never \
   cargo run --locked -p tibber-victron-ems-linux-simulator -- \
   serve-simulator --profile eh1p --bridge-test-bind 192.168.10.20 \
-  --bridge-test-peer 192.168.10.30 --solis-port 1502 \
+  --bridge-test-peer 192.168.10.30 --solis-port 502 \
   --log-modbus-frames 2>bridge-test.log
 ```
 
@@ -145,7 +149,7 @@ cargo run --locked -p tibber-victron-ems-linux -- \
   gateway --gx-address 192.0.2.10:502 --system-unit 100 --pv-inverter-unit 20
 ```
 
-For an approved LAN test, set `--solis-bind` to the Linux host's private IPv4 address and `--bridge-peer` to the one permitted Bridge IPv4 address. The default Solis port is 1502. Use `--solis-port` to select another port. The Solis profile and device-control behavior still require verification with the installed Bridge and Multi RS.
+For an approved LAN test, set `--solis-bind` to the Linux host's private IPv4 address and `--bridge-peer` to the one permitted Bridge IPv4 address. Set `--solis-port` to the [port used by the Bridge](#bridge-facing-modbus-port). The loopback default is 1502. The Solis profile and device-control behavior still require verification with the installed Bridge and Multi RS.
 
 ### EH1P onboarding register values
 
