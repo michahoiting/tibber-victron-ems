@@ -10,7 +10,7 @@ Install the stable Rust toolchain. From the repository root, start the [Linux si
 
 The application owns the [site configuration and control policy](crates/application/src/lib.rs). Linux adapters provide networking, clocks, and file access.
 
-Run `cargo test --locked --workspace` from the repository root to test the Linux workspace. GitHub Actions also runs a loopback smoke test with both Linux binaries as part of the [foundation checks](scripts/check-foundation.sh).
+Run `cargo test --locked --workspace` from the repository root to test the Linux workspace. Run `bash scripts/check-linux.sh` for the same checks as GitHub Actions, including a loopback smoke test with both Linux binaries. The [check script](scripts/check-linux.sh) uses Python 3, rustfmt, and Clippy.
 
 The [register registry](config/register-registry.json) records the source and status of each selected Victron or Solis register. Regenerate the Victron register catalog from the [vendored inputs](vendor/victron/dbus_modbustcp/SOURCE.md) with `cargo run --locked --offline -p victron-register-generator` after the dependencies are available.
 

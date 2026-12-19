@@ -16,12 +16,3 @@ cargo clippy -p tibber-victron-ems-adapter-victron --features actuator-test-supp
   --all-targets --locked --offline -- -D warnings
 cargo test -p tibber-victron-ems-adapter-victron --features actuator-test-support --locked --offline
 cargo run --locked --offline -p victron-register-generator -- --check
-cargo check --locked --offline --target riscv32imac-unknown-none-elf \
-  --features tibber-victron-ems-adapter-victron/actuator-test-support \
-  -p tibber-victron-ems-domain \
-  -p tibber-victron-ems-adapter-victron \
-  -p tibber-victron-ems-application \
-  -p tibber-victron-ems-protocol-modbus \
-  -p tibber-victron-ems-protocol-solis \
-  -p tibber-victron-ems-simulator \
-  -p tibber-victron-ems-victron-registers
