@@ -2,7 +2,7 @@
 //!
 //! The plant advances only when a caller supplies elapsed whole seconds.
 //! It applies power limits, state-of-charge limits and conversion losses.
-//! The fake GX exposes selected plant values through read-only registers.
+//! The simulated GX exposes selected plant values through read-only registers.
 //!
 //! # Example
 //!
@@ -193,11 +193,11 @@ impl Plant {
     }
 }
 
-/// Read-only simulation of a subset of GX system registers. The fake plant is
+/// Read-only simulation of a subset of GX system registers. The plant model is
 /// controlled explicitly by the test harness and has no physical actuator.
-pub struct FakeGx<'a>(pub &'a Plant);
+pub struct SimulatedGxRegisters<'a>(pub &'a Plant);
 
-impl Registers for FakeGx<'_> {
+impl Registers for SimulatedGxRegisters<'_> {
     /// Serve the simulated GX values in the requested register space.
     fn read_registers(
         &mut self,
@@ -304,7 +304,7 @@ mod tests {
 
     /// Check that the mock GX can report unavailable data and rejects writes.
     #[test]
-    fn fake_gx_reports_unavailable_samples_and_rejects_writes() {
+    fn simulated_gx_reports_unavailable_samples_and_rejects_writes() {
         let mut plant = Plant::new(PlantConfig::default()).unwrap();
         plant.set_target(BatteryPower::from_watts(-800));
         plant.advance(1);
@@ -314,13 +314,19 @@ mod tests {
         };
         let read = Adu::new(id, &[3, 0x03, 0x4A, 0, 2]).unwrap();
         assert_eq!(
-            &respond(&read, &mut FakeGx(&plant)).pdu()[..4],
+            &respond(&read, &mut SimulatedGxRegisters(&plant)).pdu()[..4],
             &[3, 4, 0xFC, 0xE0]
         );
         let write = Adu::new(id, &[6, 0x03, 0x4A, 0, 0]).unwrap();
-        assert_eq!(respond(&write, &mut FakeGx(&plant)).pdu(), [0x86, 2]);
+        assert_eq!(
+            respond(&write, &mut SimulatedGxRegisters(&plant)).pdu(),
+            [0x86, 2]
+        );
         plant.set_gx_fault(GxFault::UnavailableTelemetry);
-        assert_eq!(respond(&read, &mut FakeGx(&plant)).pdu(), [0x83, 11]);
+        assert_eq!(
+            respond(&read, &mut SimulatedGxRegisters(&plant)).pdu(),
+            [0x83, 11]
+        );
         assert_eq!(plant.telemetry().battery_power.watts(), -800);
     }
 }

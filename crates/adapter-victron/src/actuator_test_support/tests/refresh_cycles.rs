@@ -10,9 +10,9 @@
 //! check that the session returns to native mode.
 
 use super::*;
-use crate::actuator::refresh::{
-    AcTopology, ControlPlan, Cycle, CycleResult, MockControl, RefreshPolicy, ReleaseStatus,
-    ResponseFeedback, StopReason,
+use crate::actuator_test_support::refresh::{
+    AcTopology, ActuatorTestController, ControlPlan, Cycle, CycleResult, RefreshPolicy,
+    ReleaseStatus, ResponseFeedback, StopReason,
 };
 use tibber_victron_ems_application::{
     OperatorMode,
@@ -117,7 +117,7 @@ fn unchanged_target_refreshes_periodically_and_does_not_extend_the_lease() {
     let dispatch = dispatch(start, (3 * PERIOD) as u32);
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     assert_eq!(control.tick(cycle(&dispatch, start)), CycleResult::Inactive);
     assert_eq!(
         control.start(cycle(&dispatch, start)),
@@ -184,7 +184,8 @@ fn early_expiry_and_dispatch_health_fault_release_without_an_extra_refresh() {
         let mut dispatch = dispatch(START, 3000);
         let gx = RefCell::new(MockGx::new(40, 4609));
         let mut gate = gate(true, 800);
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         control.start(cycle(&dispatch, START));
         let now = START + 3000;
         if fault {
@@ -213,7 +214,8 @@ fn lost_ac_changed_membership_and_missing_or_ambiguous_feedback_release_control(
         let dispatch = dispatch(START, 20_000);
         let gx = RefCell::new(MockGx::new(40, 4609));
         let mut gate = gate(true, 800);
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         control.start(cycle(&dispatch, START));
         assert_eq!(
             control.tick(cycle(&dispatch, START + 1000)),
@@ -280,7 +282,8 @@ fn readback_cannot_confirm_actual_response_or_prewrite_samples() {
         let dispatch = dispatch(START, 20_000);
         let gx = RefCell::new(MockGx::new(40, 4609));
         let mut gate = gate(true, 800);
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         assert_eq!(
             control.start(cycle(&dispatch, START)),
             CycleResult::AwaitingResponse
@@ -319,7 +322,8 @@ fn settles_only_within_the_window_and_preserves_a_failed_release() {
         let dispatch = dispatch(START, 20_000);
         let gx = RefCell::new(MockGx::new(40, 4609));
         let mut gate = gate(true, 800);
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         control.start(cycle(&dispatch, START));
         let step = gx.borrow().requests.len() + 2;
         gx.borrow_mut().inject(step, Injection::Offline);
@@ -359,7 +363,8 @@ fn misses_beyond_grace_and_regressing_clock_never_catch_up_with_a_write() {
         let dispatch = dispatch(START, 20_000);
         let gx = RefCell::new(MockGx::new(40, 4609));
         let mut gate = gate(true, 800);
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         control.start(cycle(&dispatch, START));
         control.tick(cycle(&dispatch, START + 1000));
         assert_eq!(
@@ -387,7 +392,8 @@ fn no_write_modes_and_invalid_preflight_produce_zero_requests() {
         .unwrap(),
     ] {
         let gx = RefCell::new(MockGx::new(40, 4609));
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         assert_eq!(
             control.start(cycle(&dispatch, START)),
             CycleResult::Stopped {
@@ -403,7 +409,7 @@ fn no_write_modes_and_invalid_preflight_produce_zero_requests() {
     }
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     let mut input = cycle(&dispatch, START);
     input.response.topology.value = Some(AcTopology {
         membership_revision: 20,
@@ -425,7 +431,7 @@ fn renewed_intent_requires_a_matching_fresh_controller_plan() {
     let mut dispatch = dispatch(START, 20_000);
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     control.start(cycle(&dispatch, START));
     control.tick(cycle(&dispatch, START + 1000));
     let now = START + PERIOD;
@@ -454,7 +460,7 @@ fn acknowledgement_failure_during_refresh_stops_future_refreshes() {
     let dispatch = dispatch(START, 20_000);
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     control.start(cycle(&dispatch, START));
     control.tick(cycle(&dispatch, START + 1000));
     let step = gx.borrow().requests.len() + 2;
@@ -480,7 +486,7 @@ fn moving_setpoints_do_not_postpone_unconfirmed_response_indefinitely() {
     let dispatch = dispatch(START, 20_000);
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     control.start(cycle(&dispatch, START));
     for elapsed in [500, 1000, 1500, 2000] {
         let mut next = cycle(&dispatch, START + elapsed);
@@ -507,7 +513,7 @@ fn rapid_plan_changes_release_instead_of_issuing_an_early_update() {
     let dispatch = dispatch(START, 20_000);
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     control.start(cycle(&dispatch, START));
     let mut next = cycle(&dispatch, START + 499);
     next.plan.value.as_mut().unwrap().setpoint.grid_watts -= 100;
@@ -527,7 +533,7 @@ fn explicit_stop_never_refreshes_or_reacquires_on_later_ticks() {
     let dispatch = dispatch(START, 20_000);
     let gx = RefCell::new(MockGx::new(40, 4609));
     let mut gate = gate(true, 800);
-    let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+    let mut control = ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
     assert_eq!(control.stop(), CycleResult::Inactive);
     control.start(cycle(&dispatch, START));
     control.tick(cycle(&dispatch, START + 1000));
@@ -567,7 +573,8 @@ fn refresh_grace_allows_jitter_but_never_refreshes_inconsistent_output() {
         let dispatch = dispatch(START, 20_000);
         let gx = RefCell::new(MockGx::new(40, 4609));
         let mut gate = gate(true, 800);
-        let mut control = MockControl::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
+        let mut control =
+            ActuatorTestController::new(contract(), &mut gate, &gx, TOPOLOGY, policy());
         control.start(cycle(&dispatch, START));
         control.tick(cycle(&dispatch, START + 1_000));
         let delayed_tick = START + PERIOD + 500;

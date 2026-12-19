@@ -47,7 +47,7 @@ pub enum SetpointSign {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct MockContractEvidence {
+pub struct ActuatorTestEvidence {
     pub gx_firmware: GxFirmware,
     pub ac_connected_units: u8,
     pub max_import_watts: u32,
@@ -103,10 +103,10 @@ impl<'a> ControlContract<'a> {
 
     /// Build a mock control contract from inverter identity, service inventory, and evidence.
     /// Check the register mapping, supported topology, firmware, and power bounds.
-    pub fn for_mock(
+    pub fn for_test(
         inverter: &InverterEvidence<'a>,
         inventory: &[Service],
-        evidence: MockContractEvidence,
+        evidence: ActuatorTestEvidence,
     ) -> Result<Self, ContractError> {
         if !matches!(inverter.kind, Kind::Multi | Kind::AcSystem) {
             return Err(ContractError::UnsupportedService);
@@ -193,7 +193,7 @@ impl<'a> ControlContract<'a> {
 
 /// One request, one reply. The implementation must not retry writes.
 /// Task 6.1 supplies only an in-process fixture for this port.
-pub trait MockGxExchange {
+pub trait ActuatorTestTransport {
     type Error;
     /// Exchange a control request with the configured server. The caller checks the
     /// response before trusting the result.
@@ -267,7 +267,7 @@ pub struct Actuator<'a, 'gate, G> {
     session: Session,
 }
 
-impl<'a, 'gate, G: MockGxExchange> Actuator<'a, 'gate, G> {
+impl<'a, 'gate, G: ActuatorTestTransport> Actuator<'a, 'gate, G> {
     /// Create a session with control released. The session needs verified capabilities and
     /// an authorized control gate before it can acquire control.
     pub fn new(contract: ControlContract<'a>, gate: &'gate mut PhysicalWriteGate, gx: G) -> Self {

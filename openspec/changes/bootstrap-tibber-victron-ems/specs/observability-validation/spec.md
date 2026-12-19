@@ -42,7 +42,7 @@ The Linux simulator SHALL model energy flows, telemetry faults and limits and SH
 #### Scenario: Opt-in network test endpoint
 
 - **WHEN** an operator explicitly configures an isolated S6-EH1P simulation address and a single Bridge peer address
-- **THEN** the Solis endpoint serves simulated telemetry only to that peer and the fake GX listener remains on loopback
+- **THEN** the Solis endpoint serves simulated telemetry only to that peer and the simulated GX listener remains on loopback
 - **AND** other peers are disconnected before their Modbus requests are processed
 
 ### Requirement: Verification suite

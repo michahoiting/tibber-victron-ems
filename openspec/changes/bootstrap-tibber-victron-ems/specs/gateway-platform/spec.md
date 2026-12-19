@@ -15,6 +15,12 @@ The gateway SHALL run on a Linux host and provide the local Solis Modbus TCP end
 - **WHEN** the configured Linux gateway starts
 - **THEN** it exposes the local Solis endpoint and connects to the configured GX endpoint
 
+#### Scenario: Linux simulator runs separately
+
+- **WHEN** an operator builds the Linux gateway package
+- **THEN** the gateway binary excludes the simulator and actuator test support
+- **AND** the simulator runs from its own Linux package with an explicit simulator command
+
 #### Scenario: S6-EH1P gateway starts in observation mode
 
 - **WHEN** the operator starts the Linux gateway with an explicit native GX endpoint

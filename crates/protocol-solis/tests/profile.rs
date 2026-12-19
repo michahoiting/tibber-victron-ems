@@ -12,9 +12,7 @@
 
 use tibber_victron_ems_domain::{BatteryPower, StateOfCharge};
 use tibber_victron_ems_protocol_modbus::{Adu, Exception, Identity, RegisterTable, respond};
-use tibber_victron_ems_protocol_solis::{
-    DispatchRegisters, Profile, SimulationRegisters, Telemetry,
-};
+use tibber_victron_ems_protocol_solis::{DispatchRegisters, Profile, SolisRegisterBank, Telemetry};
 
 const ID: Identity = Identity {
     transaction: 123,
@@ -37,7 +35,7 @@ fn sample() -> Telemetry {
 }
 
 /// Submit a read to the profile and return the encoded words.
-fn read(bank: &mut SimulationRegisters, function: u8, address: u16, count: u16) -> Adu {
+fn read(bank: &mut SolisRegisterBank, function: u8, address: u16, count: u16) -> Adu {
     let [ah, al] = address.to_be_bytes();
     let [ch, cl] = count.to_be_bytes();
     respond(&Adu::new(ID, &[function, ah, al, ch, cl]).unwrap(), bank)
@@ -46,12 +44,12 @@ fn read(bank: &mut SimulationRegisters, function: u8, address: u16, count: u16) 
 /// Replay the captured poll sequence and compare the responses with the reviewed fixtures.
 #[test]
 fn observed_poll_requests_replay_against_reviewed_simulation_fixtures() {
-    let mut bank = SimulationRegisters::new(
+    let mut bank = SolisRegisterBank::new(
         Profile::SinglePhase,
         1,
         "lab-01",
         10,
-        DispatchRegisters::Hidden,
+        DispatchRegisters::ReadOnly,
     )
     .unwrap();
     bank.update_telemetry(10, Some(sample()));
@@ -96,12 +94,12 @@ fn observed_poll_requests_replay_against_reviewed_simulation_fixtures() {
 /// Check that valid zero, missing data, old data, and future timestamps remain distinct.
 #[test]
 fn valid_zero_missing_stale_and_future_telemetry_are_distinct() {
-    let mut bank = SimulationRegisters::new(
+    let mut bank = SolisRegisterBank::new(
         Profile::ThreePhase,
         1,
         "lab-02",
         10,
-        DispatchRegisters::Hidden,
+        DispatchRegisters::ReadOnly,
     )
     .unwrap();
     assert_eq!(read(&mut bank, 4, 35000, 1).pdu(), [4, 2, 0x08, 0x02]);
@@ -130,21 +128,21 @@ fn protected_fields_and_partial_transactions_never_replace_a_complete_target() {
     let complete = Adu::new(ID, &[16, 0xAC, 0x4A, 0, 2, 4, 0xFF, 0xFF, 0xFF, 0x06]).unwrap();
     let half = Adu::new(ID, &[6, 0xAC, 0x4A, 0, 1]).unwrap();
     let protected = Adu::new(ID, &[16, 0xAC, 0x4A, 0, 3, 6, 0, 0, 0, 2, 0, 0]).unwrap();
-    let mut monitoring = SimulationRegisters::new(
+    let mut monitoring = SolisRegisterBank::new(
         Profile::SinglePhase,
         1,
         "lab-01",
         10,
-        DispatchRegisters::Hidden,
+        DispatchRegisters::ReadOnly,
     )
     .unwrap();
     assert_eq!(respond(&complete, &mut monitoring).pdu(), [0x90, 2]);
-    let mut test = SimulationRegisters::new(
+    let mut test = SolisRegisterBank::new(
         Profile::SinglePhase,
         1,
         "lab-01",
         10,
-        DispatchRegisters::TestOnly,
+        DispatchRegisters::TestRegisterStorage,
     )
     .unwrap();
     let enable = Adu::new(ID, &[6, 0xAC, 0x44, 0, 1]).unwrap();
@@ -172,15 +170,15 @@ fn synthetic_bridge_sessions_preserve_truthful_status_in_both_profiles() {
     }
 
     /// Construct a test register bank for the selected profile.
-    fn bank(profile: Profile, dispatch: DispatchRegisters) -> SimulationRegisters {
-        SimulationRegisters::new(profile, ID.unit, "replay-01", 10, dispatch).unwrap()
+    fn bank(profile: Profile, dispatch: DispatchRegisters) -> SolisRegisterBank {
+        SolisRegisterBank::new(profile, ID.unit, "replay-01", 10, dispatch).unwrap()
     }
 
     let mut cases = [
-        bank(Profile::SinglePhase, DispatchRegisters::Hidden),
-        bank(Profile::ThreePhase, DispatchRegisters::Hidden),
-        bank(Profile::SinglePhase, DispatchRegisters::TestOnly),
-        bank(Profile::ThreePhase, DispatchRegisters::TestOnly),
+        bank(Profile::SinglePhase, DispatchRegisters::ReadOnly),
+        bank(Profile::ThreePhase, DispatchRegisters::ReadOnly),
+        bank(Profile::SinglePhase, DispatchRegisters::TestRegisterStorage),
+        bank(Profile::ThreePhase, DispatchRegisters::TestRegisterStorage),
     ];
     let mut previous_time = 0;
     for (index, line) in include_str!("synthetic-bridge-session.csv")
