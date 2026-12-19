@@ -11,7 +11,7 @@ tibber-victron-ems-domain = { path = "../../crates/domain" }
 tibber-victron-ems-linux-modbus = { path = "../linux-modbus" }
 tibber-victron-ems-protocol-modbus = { path = "../../crates/protocol-modbus" }
 tibber-victron-ems-protocol-solis = { path = "../../crates/protocol-solis" }
-tibber-victron-ems-simulator = { path = "../../crates/simulator" }
+tibber-victron-ems-plant-simulator = { path = "../../crates/plant-simulator" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]

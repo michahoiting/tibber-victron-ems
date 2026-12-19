@@ -18,5 +18,5 @@ tibber-victron-ems-linux-modbus = { path = "../linux-modbus" }
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
-tibber-victron-ems-simulator = { path = "../../crates/simulator" }
+tibber-victron-ems-plant-simulator = { path = "../../crates/plant-simulator" }
 tibber-victron-ems-adapter-victron = { path = "../../crates/adapter-victron", features = ["actuator-test-support"] }

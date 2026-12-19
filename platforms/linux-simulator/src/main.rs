@@ -57,7 +57,7 @@ fn run(invoked: Invoked, config: SimulatorConfig) -> io::Result<()> {
             config.profile.model(),
             tibber_victron_ems_protocol_solis::PROFILE_VERSION,
             config.fault,
-            config.fault == tibber_victron_ems_simulator::GxFault::None,
+            config.fault == tibber_victron_ems_plant_simulator::GxFault::None,
             config.test_registers,
             config.target_watts,
             sample.battery_power.watts(),

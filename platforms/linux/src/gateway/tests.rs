@@ -30,11 +30,11 @@ use tibber_victron_ems_application::{
 };
 use tibber_victron_ems_domain::StateOfCharge;
 use tibber_victron_ems_linux_modbus::modbus_log::FrameLog;
+use tibber_victron_ems_plant_simulator::dispatch::{TestDispatch, TestDispatchProfile, WordOrder};
 use tibber_victron_ems_protocol_modbus::{
     Exception, Identity, RegisterTable, Registers,
     words::{encode_i32, encode_u32},
 };
-use tibber_victron_ems_simulator::dispatch::{TestDispatch, TestDispatchProfile, WordOrder};
 use tokio::net::TcpStream;
 
 /// Build a gateway configuration that uses test endpoints and the selected profile.

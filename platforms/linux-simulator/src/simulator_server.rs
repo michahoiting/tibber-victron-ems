@@ -21,11 +21,11 @@ use std::{
 };
 use tibber_victron_ems_domain::BatteryPower;
 use tibber_victron_ems_linux_modbus::{ConnectionFault, Endpoint, serve_endpoint};
-use tibber_victron_ems_protocol_modbus::{Adu, Exception, RegisterTable, Registers, respond};
-use tibber_victron_ems_protocol_solis::{DispatchRegisters, SolisRegisterBank, Telemetry};
-use tibber_victron_ems_simulator::{
+use tibber_victron_ems_plant_simulator::{
     GxFault, Plant, PlantConfig, SimulatedGxRegisters, controlled::ControlledDispatch,
 };
+use tibber_victron_ems_protocol_modbus::{Adu, Exception, RegisterTable, Registers, respond};
+use tibber_victron_ems_protocol_solis::{DispatchRegisters, SolisRegisterBank, Telemetry};
 use tokio::{net::TcpListener, sync::Semaphore, time::sleep};
 
 /// Translate modeled GX faults to connection behavior. Unavailable telemetry
@@ -78,7 +78,7 @@ impl SimulatorSession {
     }
 
     /// Read the current simulated plant telemetry.
-    pub fn telemetry(&self) -> tibber_victron_ems_simulator::Telemetry {
+    pub fn telemetry(&self) -> tibber_victron_ems_plant_simulator::Telemetry {
         self.plant.telemetry()
     }
 

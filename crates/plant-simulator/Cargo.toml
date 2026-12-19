@@ -1,5 +1,5 @@
 [package]
-name = "tibber-victron-ems-simulator"
+name = "tibber-victron-ems-plant-simulator"
 version = "0.1.0"
 edition = "2024"
 publish = false

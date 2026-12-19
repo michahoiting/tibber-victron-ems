@@ -370,9 +370,9 @@ dependencies = [
  "tibber-victron-ems-application",
  "tibber-victron-ems-domain",
  "tibber-victron-ems-linux-modbus",
+ "tibber-victron-ems-plant-simulator",
  "tibber-victron-ems-protocol-modbus",
  "tibber-victron-ems-protocol-solis",
- "tibber-victron-ems-simulator",
  "tokio",
 ]
 
@@ -394,10 +394,19 @@ dependencies = [
  "tibber-victron-ems-application",
  "tibber-victron-ems-domain",
  "tibber-victron-ems-linux-modbus",
+ "tibber-victron-ems-plant-simulator",
  "tibber-victron-ems-protocol-modbus",
  "tibber-victron-ems-protocol-solis",
- "tibber-victron-ems-simulator",
  "tokio",
+]
+
+[[package]]
+name = "tibber-victron-ems-plant-simulator"
+version = "0.1.0"
+dependencies = [
+ "tibber-victron-ems-application",
+ "tibber-victron-ems-domain",
+ "tibber-victron-ems-protocol-modbus",
 ]
 
 [[package]]
@@ -408,15 +417,6 @@ version = "0.1.0"
 name = "tibber-victron-ems-protocol-solis"
 version = "0.1.0"
 dependencies = [
- "tibber-victron-ems-domain",
- "tibber-victron-ems-protocol-modbus",
-]
-
-[[package]]
-name = "tibber-victron-ems-simulator"
-version = "0.1.0"
-dependencies = [
- "tibber-victron-ems-application",
  "tibber-victron-ems-domain",
  "tibber-victron-ems-protocol-modbus",
 ]

@@ -21,6 +21,6 @@ Use the data source and the effect of a write to identify the operating mode.
 
 ## Code boundaries
 
-The gateway and simulator ship as separate Linux binaries. The simulator crate owns the model and its test dispatch path. The Linux Modbus transport and the Solis register bank are shared. Actuator test support is a feature of the Victron adapter that the gateway depends on only for tests.
+The gateway and simulator ship as separate Linux binaries. The `plant-simulator` crate owns the model and its test dispatch path. The Linux Modbus transport and the Solis register bank are shared. Actuator test support is a feature of the Victron adapter that the gateway depends on only for tests.
 
 For example, the gateway puts GX telemetry into a read-only Solis register bank. The simulator can use the same bank with test-register storage enabled. An accepted write can then change a subsequent register read. It takes the separate simulated dispatch option to change the model's battery power.

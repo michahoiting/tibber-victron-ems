@@ -12,8 +12,8 @@
 
 use std::{io, net::Ipv4Addr};
 
+use tibber_victron_ems_plant_simulator::GxFault;
 use tibber_victron_ems_protocol_solis::Profile;
-use tibber_victron_ems_simulator::GxFault;
 
 pub const HELP: &str = "\
 Usage: tibber-victron-ems-linux-simulator <serve-simulator|diagnose-simulator> [options]

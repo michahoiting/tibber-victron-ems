@@ -197,8 +197,8 @@ pub(crate) async fn exchange_frame(
 mod tests {
     use super::*;
     use std::net::Ipv4Addr;
+    use tibber_victron_ems_plant_simulator::{Plant, PlantConfig, SimulatedGxRegisters};
     use tibber_victron_ems_protocol_modbus::{Adu, Identity, respond};
-    use tibber_victron_ems_simulator::{Plant, PlantConfig, SimulatedGxRegisters};
     use tokio::net::TcpListener;
 
     /// Read a complete test request from the socket for a scripted GX reply.
