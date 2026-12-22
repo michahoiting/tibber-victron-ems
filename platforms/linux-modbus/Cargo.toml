@@ -1,0 +1,10 @@
+[package]
+name = "tibber-victron-ems-linux-modbus"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+log.workspace = true
+tibber-victron-ems-protocol-modbus = { path = "../../crates/protocol-modbus" }
+tokio = { version = "1", features = ["io-util", "net", "rt", "sync", "time"] }

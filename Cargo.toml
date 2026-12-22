@@ -5,9 +5,11 @@ members = [
     "crates/domain",
     "crates/protocol-modbus",
     "crates/protocol-solis",
-    "crates/simulator",
+    "crates/plant-simulator",
     "crates/victron-registers",
     "platforms/linux",
+    "platforms/linux-modbus",
+    "platforms/linux-simulator",
     "tools/victron-register-generator",
 ]
 resolver = "3"

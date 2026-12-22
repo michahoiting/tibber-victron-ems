@@ -102,7 +102,7 @@ The [register evidence](register-evidence.md) records the source revisions. Refe
 | Atomic commit | B accepts individual writes and processes multiple registers as individual updates. This establishes no Bridge commit rule. | Test storage accepts the exact two-word target in a single FC16 transaction and rejects a partial write or mixed span. Live commit remains unavailable. |
 | Lease renewal | B starts a timer on an eligible enable or timer write. Its timer readback has edge cases around expiry. | The lease field is unavailable. The test target is storage only, and polling never makes it active. |
 | Mode and function flags | B has candidates for standby, active mode and packed flags. Actual Bridge requests and treatment of unknown bits remain unverified. | Mode and function flag operations are unavailable. |
-| Physical dispatch | B's control flow is independent reference behavior. | This simulator has no live write path. Tests confirm virtual target changes do not affect fake GX battery power. |
+| Physical dispatch | B's control flow is independent reference behavior. | This simulator has no live write path. Tests confirm virtual target changes do not affect simulated GX battery power. |
 
 ## Replay and future evidence
 

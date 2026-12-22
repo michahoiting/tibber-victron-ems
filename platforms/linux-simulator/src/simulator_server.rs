@@ -1,4 +1,4 @@
-//! Serve Solis and fake GX requests over bounded TCP connections.
+//! Serve Solis and simulated GX requests over bounded TCP connections.
 //!
 //! Each accepted connection has a stream decoder. The request handler uses
 //! the selected endpoint to expose registers from the shared simulator.
@@ -11,63 +11,61 @@
 //! complete request at a time. The server sends a separate reply for each
 //! transaction and retains the connection.
 
-use crate::config::Config;
-use crate::modbus_log::{Direction, FrameLog};
-use log::{debug, trace, warn};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use crate::simulator_config::SimulatorConfig;
+use log::warn;
 use std::{
     io,
-    net::{IpAddr, Ipv4Addr},
+    net::Ipv4Addr,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 use tibber_victron_ems_domain::BatteryPower;
-use tibber_victron_ems_protocol_modbus::{
-    Adu, Exception, MAX_ADU_BYTES, RegisterTable, Registers, StreamDecoder, respond,
+use tibber_victron_ems_linux_modbus::{ConnectionFault, Endpoint, serve_endpoint};
+use tibber_victron_ems_plant_simulator::{
+    GxFault, Plant, PlantConfig, SimulatedGxRegisters, controlled::ControlledDispatch,
 };
-use tibber_victron_ems_protocol_solis::{DispatchRegisters, SimulationRegisters, Telemetry};
-use tibber_victron_ems_simulator::{
-    FakeGx, GxFault, Plant, PlantConfig, controlled::ControlledDispatch,
-};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
-use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tibber_victron_ems_protocol_modbus::{Adu, Exception, RegisterTable, Registers, respond};
+use tibber_victron_ems_protocol_solis::{DispatchRegisters, SolisRegisterBank, Telemetry};
+use tokio::{net::TcpListener, sync::Semaphore, time::sleep};
 
-const IO_TIMEOUT: Duration = Duration::from_secs(30);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Endpoint {
-    Solis,
-    Gx,
+/// Translate modeled GX faults to connection behavior. Unavailable telemetry
+/// is represented by the GX register handler.
+fn connection_fault(fault: GxFault) -> ConnectionFault {
+    match fault {
+        GxFault::None | GxFault::UnavailableTelemetry => ConnectionFault::None,
+        GxFault::Timeout => ConnectionFault::Timeout,
+        GxFault::Disconnect => ConnectionFault::Disconnect,
+    }
 }
 
-pub struct Simulation {
+pub struct SimulatorSession {
     plant: Plant,
-    solis: SimulationRegisters,
+    solis: SolisRegisterBank,
     dispatch: Option<ControlledDispatch>,
     started: std::time::Instant,
 }
 
-impl Simulation {
-    /// Create the simulator server state with its virtual register bank and plant clock.
-    pub fn new(config: &Config) -> io::Result<Self> {
+impl SimulatorSession {
+    /// Create the simulator server state with its Solis register bank and plant clock.
+    pub fn new(config: &SimulatorConfig) -> io::Result<Self> {
         let mut plant = Plant::new(PlantConfig::default()).expect("built-in plant configuration");
         plant.set_gx_fault(config.fault);
         plant.set_target(BatteryPower::from_watts(config.target_watts));
         // Seed the first deterministic sample before serving any requests.
         plant.advance(1);
         let mode = if config.test_registers {
-            DispatchRegisters::TestOnly
+            DispatchRegisters::TestRegisterStorage
         } else {
-            DispatchRegisters::Hidden
+            DispatchRegisters::ReadOnly
         };
-        let solis = SimulationRegisters::new(config.profile, 1, &config.test_id, 10, mode)
-            .map_err(|error| {
+        let solis = SolisRegisterBank::new(config.profile, 1, &config.test_id, 10, mode).map_err(
+            |error| {
                 io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!("invalid Solis test configuration: {error:?}"),
                 )
-            })?;
+            },
+        )?;
         let dispatch = config
             .simulate_dispatch
             .then(|| ControlledDispatch::new(&plant));
@@ -80,7 +78,7 @@ impl Simulation {
     }
 
     /// Read the current simulated plant telemetry.
-    pub fn telemetry(&self) -> tibber_victron_ems_simulator::Telemetry {
+    pub fn telemetry(&self) -> tibber_victron_ems_plant_simulator::Telemetry {
         self.plant.telemetry()
     }
 
@@ -118,7 +116,7 @@ impl Simulation {
     fn respond_at(&mut self, endpoint: Endpoint, request: &Adu, now_ms: u64) -> Adu {
         self.tick_at(now_ms);
         if endpoint == Endpoint::Gx {
-            return respond(request, &mut FakeGx(&self.plant));
+            return respond(request, &mut SimulatedGxRegisters(&self.plant));
         }
         let sample = self.telemetry();
         let telemetry = (self.plant.gx_fault() == GxFault::None).then_some(Telemetry {
@@ -136,7 +134,7 @@ impl Simulation {
         if let Some(dispatch) = self.dispatch.as_mut() {
             respond(
                 request,
-                &mut SimulatedRegisters {
+                &mut SimulatorDispatchRegisters {
                     telemetry: &mut self.solis,
                     dispatch,
                     plant: &mut self.plant,
@@ -149,15 +147,15 @@ impl Simulation {
     }
 }
 
-struct SimulatedRegisters<'a> {
-    telemetry: &'a mut SimulationRegisters,
+struct SimulatorDispatchRegisters<'a> {
+    telemetry: &'a mut SolisRegisterBank,
     dispatch: &'a mut ControlledDispatch,
     plant: &'a mut Plant,
     now_ms: u64,
 }
 
-impl Registers for SimulatedRegisters<'_> {
-    /// Read a virtual register span from the selected simulation endpoint.
+impl Registers for SimulatorDispatchRegisters<'_> {
+    /// Read a register span from the selected simulation endpoint.
     fn read_registers(
         &mut self,
         unit: u8,
@@ -176,7 +174,7 @@ impl Registers for SimulatedRegisters<'_> {
 }
 
 /// Advance the watchdog independently of incoming TCP requests.
-pub async fn run_watchdog(simulation: Arc<Mutex<Simulation>>) -> io::Result<()> {
+pub async fn run_watchdog(simulation: Arc<Mutex<SimulatorSession>>) -> io::Result<()> {
     loop {
         sleep(Duration::from_millis(100)).await;
         let mut simulation = simulation.lock().expect("simulation mutex");
@@ -189,7 +187,7 @@ pub async fn run_watchdog(simulation: Arc<Mutex<Simulation>>) -> io::Result<()> 
 pub async fn handle_connections(
     listener: TcpListener,
     endpoint: Endpoint,
-    simulation: Arc<Mutex<Simulation>>,
+    simulation: Arc<Mutex<SimulatorSession>>,
     slots: Arc<Semaphore>,
     allowed_peer: Option<Ipv4Addr>,
     log_modbus_frames: bool,
@@ -211,7 +209,7 @@ pub async fn handle_connections(
             } else {
                 GxFault::None
             };
-            (fault, move |request: &Adu| {
+            (connection_fault(fault), move |request: &Adu| {
                 simulation
                     .lock()
                     .expect("simulation mutex")
@@ -222,118 +220,16 @@ pub async fn handle_connections(
     .await
 }
 
-/// Serve the chosen simulation endpoint on the bound listener.
-pub async fn serve_endpoint<F, R>(
-    listener: TcpListener,
-    endpoint: Endpoint,
-    slots: Arc<Semaphore>,
-    allowed_peer: Option<Ipv4Addr>,
-    log_modbus_frames: bool,
-    new_handler: F,
-) -> io::Result<()>
-where
-    F: Fn() -> (GxFault, R),
-    R: FnMut(&Adu) -> Adu + Send + 'static,
-{
-    let label = match endpoint {
-        Endpoint::Solis => "solis",
-        Endpoint::Gx => "fake-gx",
-    };
-    loop {
-        let (socket, peer) = listener.accept().await?;
-        if allowed_peer.is_some_and(|allowed| peer.ip() != IpAddr::V4(allowed)) {
-            debug!("Connection rejected by Bridge peer filter");
-            continue;
-        }
-        let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
-            debug!("Connection limit reached endpoint={endpoint:?}");
-            continue;
-        };
-        let (fault, handler) = new_handler();
-        let frames = FrameLog::new(log_modbus_frames, label, &socket);
-        tokio::spawn(async move {
-            let _permit = permit;
-            if let Err(error) =
-                handle_client(socket, endpoint, fault, IO_TIMEOUT, &frames, handler).await
-            {
-                debug!("Connection closed endpoint={endpoint:?}: {error}");
-            }
-        });
-    }
-}
-
-/// Decode and respond to frames on one client connection.
-async fn handle_client(
-    mut socket: TcpStream,
-    endpoint: Endpoint,
-    fault: GxFault,
-    time_limit: Duration,
-    frames: &FrameLog,
-    mut handler: impl FnMut(&Adu) -> Adu,
-) -> io::Result<()> {
-    if fault == GxFault::Disconnect {
-        debug!("Simulating a GX disconnection");
-        return Ok(());
-    }
-    let mut buffer = [0; MAX_ADU_BYTES];
-    let mut decoder = StreamDecoder::default();
-    let mut deadline = Instant::now() + time_limit;
-    loop {
-        let count = timeout_at(deadline, socket.read(&mut buffer)).await??;
-        if count == 0 {
-            return if decoder.is_empty() {
-                Ok(())
-            } else {
-                Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    "incomplete Modbus ADU",
-                ))
-            };
-        }
-        trace!("TCP chunk received endpoint={endpoint:?} bytes={count}");
-        let mut pending = &buffer[..count];
-        while !pending.is_empty() {
-            let Some(frame) = decoder.push(&mut pending).map_err(|error| {
-                io::Error::new(io::ErrorKind::InvalidData, format!("MBAP {error:?}"))
-            })?
-            else {
-                break;
-            };
-            frames.record(Direction::Rx, &frame);
-            if fault == GxFault::Timeout {
-                debug!("Simulating a GX response timeout");
-                sleep(time_limit).await;
-                return Ok(());
-            }
-            let response = handler(&frame);
-            let request = frame.pdu();
-            let address = request
-                .get(1..3)
-                .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]));
-            let response_pdu = response.pdu();
-            let exception = (response_pdu[0] & 0x80 != 0).then(|| response_pdu[1]);
-            debug!(
-                "Modbus request endpoint={endpoint:?} transaction={} function={} address={address:?} exception={exception:?}",
-                frame.identity().transaction,
-                request[0],
-            );
-            timeout(time_limit, socket.write_all(response.as_bytes())).await??;
-            frames.record(Direction::Tx, &response);
-            trace!(
-                "TCP response sent endpoint={endpoint:?} bytes={}",
-                response.as_bytes().len()
-            );
-            // Do not renew a deadline for partial reads. A new complete ADU earns a new budget.
-            deadline = Instant::now() + time_limit;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use tibber_victron_ems_linux_modbus::{handle_client, modbus_log::FrameLog};
     use tibber_victron_ems_protocol_modbus::Identity;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+        time::timeout,
+    };
 
     /// Read a complete frame in the integration test harness.
     fn read_request(transaction: u16, unit: u8, function: u8, address: u16) -> Adu {
@@ -370,7 +266,7 @@ mod tests {
     }
 
     /// Read simulated battery power for the chosen test time.
-    fn battery_at(sim: &mut Simulation, ms: u64) -> i16 {
+    fn battery_at(sim: &mut SimulatorSession, ms: u64) -> i16 {
         let request = read_request(4, 100, 3, 842);
         let reply = sim.respond_at(Endpoint::Gx, &request, ms);
         assert_eq!(&reply.pdu()[..2], &[3, 2]);
@@ -378,10 +274,10 @@ mod tests {
     }
 
     /// Build a controlled simulation fixture for the Linux server tests.
-    fn controlled_simulation() -> Simulation {
-        Simulation::new(&Config {
+    fn controlled_simulation() -> SimulatorSession {
+        SimulatorSession::new(&SimulatorConfig {
             simulate_dispatch: true,
-            ..Config::default()
+            ..SimulatorConfig::default()
         })
         .unwrap()
     }
@@ -389,7 +285,7 @@ mod tests {
     /// Check that simulated dispatch changes battery power and expires without incoming
     /// requests.
     #[test]
-    fn modbus_dispatch_changes_fake_gx_battery_and_expires_without_requests() {
+    fn modbus_dispatch_changes_simulated_battery_and_expires_without_requests() {
         let mut sim = controlled_simulation();
         let enable = single_write(1, 44100, 1);
         let target = set_target(1400, 0x11);
@@ -557,13 +453,13 @@ mod tests {
         bytes
     }
 
-    /// Check that storing a virtual dispatch command alone cannot change battery power.
+    /// Check that storing a test-register value alone cannot change battery power.
     #[test]
-    fn simulated_dispatch_storage_does_not_change_the_fake_gx_battery() {
-        let mut simulation = Simulation::new(&Config {
+    fn simulated_dispatch_storage_does_not_change_the_simulated_battery() {
+        let mut simulation = SimulatorSession::new(&SimulatorConfig {
             test_registers: true,
             target_watts: 1200,
-            ..Config::default()
+            ..SimulatorConfig::default()
         })
         .unwrap();
         let battery = read_request(1, 100, 3, 842);
@@ -601,7 +497,9 @@ mod tests {
     async fn loopback_server_handles_parallel_clients_and_refuses_excess() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
-        let simulation = Arc::new(Mutex::new(Simulation::new(&Config::default()).unwrap()));
+        let simulation = Arc::new(Mutex::new(
+            SimulatorSession::new(&SimulatorConfig::default()).unwrap(),
+        ));
         let server = tokio::spawn(handle_connections(
             listener,
             Endpoint::Solis,
@@ -647,7 +545,9 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = listener.local_addr().unwrap();
         let allowed_ip = Ipv4Addr::new(127, 0, 0, 2);
-        let simulation = Arc::new(Mutex::new(Simulation::new(&Config::default()).unwrap()));
+        let simulation = Arc::new(Mutex::new(
+            SimulatorSession::new(&SimulatorConfig::default()).unwrap(),
+        ));
         let server = tokio::spawn(handle_connections(
             listener,
             Endpoint::Solis,
@@ -687,7 +587,7 @@ mod tests {
 
     /// Check that injected GX transport faults affect only the GX endpoint.
     #[tokio::test]
-    async fn fake_gx_transport_faults_are_injected_only_on_the_gx_socket() {
+    async fn simulated_gx_transport_faults_are_injected_only_on_the_gx_socket() {
         for fault in [
             GxFault::Timeout,
             GxFault::Disconnect,
@@ -696,9 +596,9 @@ mod tests {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let address = listener.local_addr().unwrap();
             let simulation = Mutex::new(
-                Simulation::new(&Config {
+                SimulatorSession::new(&SimulatorConfig {
                     fault,
-                    ..Config::default()
+                    ..SimulatorConfig::default()
                 })
                 .unwrap(),
             );
@@ -714,7 +614,7 @@ mod tests {
             let handler = handle_client(
                 socket,
                 Endpoint::Gx,
-                fault,
+                connection_fault(fault),
                 Duration::from_millis(20),
                 &frames,
                 |request| simulation.lock().unwrap().respond(Endpoint::Gx, request),

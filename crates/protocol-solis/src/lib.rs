@@ -20,7 +20,6 @@ use tibber_victron_ems_protocol_modbus::{
     words::{decode_scaled_i32, encode_i32, encode_u32},
 };
 
-pub const PROFILE_VERSION: u8 = 1;
 const IDENTITY_WORDS: usize = 15;
 const DISPATCH_ENABLE: u16 = 44100;
 const TARGET_FIRST: u16 = 44106;
@@ -53,9 +52,9 @@ impl Profile {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DispatchRegisters {
-    Hidden,
+    ReadOnly,
     /// Allows explicitly experimental register storage with no actuation.
-    TestOnly,
+    TestRegisterStorage,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,11 +90,11 @@ pub struct ReadDiagnostic {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConfigError {
     Unit,
-    TestIdentifier,
+    IdentitySuffix,
     FreshnessLimit,
 }
 
-pub struct SimulationRegisters {
+pub struct SolisRegisterBank {
     profile: Profile,
     unit: u8,
     identity: [u8; IDENTITY_WORDS * 2],
@@ -109,12 +108,13 @@ pub struct SimulationRegisters {
     last_read: Option<ReadDiagnostic>,
 }
 
-impl SimulationRegisters {
-    /// Identifiers are local to the test and limited to letters, digits and hyphens.
+impl SolisRegisterBank {
+    /// Build the Solis register bank for either telemetry source. The identity suffix
+    /// follows the model name and accepts only letters, digits, and hyphens.
     pub fn new(
         profile: Profile,
         unit: u8,
-        test_identifier: &str,
+        identity_suffix: &str,
         max_age_seconds: u64,
         dispatch: DispatchRegisters,
     ) -> Result<Self, ConfigError> {
@@ -122,7 +122,7 @@ impl SimulationRegisters {
             return Err(ConfigError::Unit);
         }
         let model = profile.model().as_bytes();
-        let identifier = test_identifier.as_bytes();
+        let identifier = identity_suffix.as_bytes();
         let mut identity = [0; IDENTITY_WORDS * 2];
         if identifier.is_empty()
             || model.len() + 1 + identifier.len() > identity.len()
@@ -130,7 +130,7 @@ impl SimulationRegisters {
                 .iter()
                 .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
         {
-            return Err(ConfigError::TestIdentifier);
+            return Err(ConfigError::IdentitySuffix);
         }
         if max_age_seconds == 0 {
             return Err(ConfigError::FreshnessLimit);
@@ -236,7 +236,7 @@ impl SimulationRegisters {
                 Ok(encode_i32(solis_watts)[usize::from(address - 33263)])
             }
             // Zero here explicitly means "no declared capability", not missing telemetry.
-            // TestOnly changes only the local holding bank. It never advertises live dispatch.
+            // TestRegisterStorage changes only the local holding bank. It never advertises live dispatch.
             34502..=34504 => Ok(0),
             35000 => Ok(self.profile.code()),
             _ => self.eh1p_input_word(address),
@@ -293,7 +293,7 @@ impl SimulationRegisters {
                         .map_or(0, |soc| u16::from(soc.percent())));
                 }
                 43019 => return Ok(config.battery_capacity_ah.unwrap_or(0)),
-                43384 => return Ok(1), // Single-phase emulated inverter.
+                43384 => return Ok(1), // Single-phase Solis-compatible profile.
                 // Match the reference fallback only inside the observed spans.
                 // These words expose no settings or actuator capabilities.
                 43012..=43018
@@ -305,7 +305,7 @@ impl SimulationRegisters {
                 _ => {}
             }
         }
-        if self.dispatch != DispatchRegisters::TestOnly {
+        if self.dispatch != DispatchRegisters::TestRegisterStorage {
             return Err(Exception::IllegalAddress);
         }
         match address {
@@ -319,8 +319,8 @@ impl SimulationRegisters {
     }
 }
 
-impl Registers for SimulationRegisters {
-    /// Read a complete span from the selected virtual register space. Apply the profile
+impl Registers for SolisRegisterBank {
+    /// Read a complete span from the selected Solis register table. Apply the profile
     /// rules for unavailable data.
     fn read_registers(
         &mut self,
@@ -354,13 +354,13 @@ impl Registers for SimulationRegisters {
         result
     }
 
-    /// Accept supported virtual writes in complete transactions. A stored target by itself
+    /// Accept complete writes to explicitly enabled test-register storage. A stored target by itself
     /// has no physical effect.
     fn write_registers(&mut self, unit: u8, address: u16, words: &[u16]) -> Result<(), Exception> {
         if unit != self.unit {
             return Err(Exception::GatewayTargetUnavailable);
         }
-        if self.dispatch != DispatchRegisters::TestOnly {
+        if self.dispatch != DispatchRegisters::TestRegisterStorage {
             return Err(Exception::IllegalAddress);
         }
         match (address, words) {

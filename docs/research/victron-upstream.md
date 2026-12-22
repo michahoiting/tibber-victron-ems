@@ -64,7 +64,7 @@ The upstream `test/mapping_test.h`, CSV overlap/gap/column validation, `test/sim
 
 ## Task 6.1 mock actuator
 
-The portable `mock-actuator` feature builds the candidate actuator and its request/reply port. Task 6.1 exercised the port with an in-process test fixture. Task 6.1b also exercises it over loopback TCP in the Linux test suite. The Linux CLI uses the read-only GX client.
+The portable `actuator-test-support` feature builds the candidate actuator and its request/reply port. Task 6.1 exercised the port with an in-process test fixture. Task 6.1b also exercises it over loopback TCP in the Linux test suite. The Linux CLI uses the read-only GX client.
 
 The contract binds the selected service and Unit ID to unambiguous inventory, supplied firmware and topology evidence, observed readability, and the typed writable mappings for ESS mode and AC setpoint. The gate must be explicitly armed. Every active target is checked against the tighter of the contract and startup site import/export limits before any exchange. Sign translation is an explicit contract input. The AC-system path passes the aggregate setpoint through as one value.
 

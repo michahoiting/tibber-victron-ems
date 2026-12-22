@@ -1,24 +1,24 @@
-//! Test the Linux gateway with local TCP clients and a fake GX.
+//! Test the Linux gateway with local TCP clients and a GX register fixture.
 //!
 //! These tests use loopback sockets to exercise the network paths. A
-//! separate lab fixture supplies measured power and an explicit clock to
+//! separate dispatch fixture supplies measured power and an explicit clock to
 //! test dispatch and release.
 //!
 //! # Example
 //!
 //! Replay the two recorded Bridge connection sequences. Verify the response
 //! length for each requested block. Then send a write to the read-only
-//! gateway and check that the fake GX received only read requests.
+//! gateway and check that the GX fixture received only read requests.
 
 use super::*;
-use crate::{gx_client::exchange_frame, modbus_log::FrameLog};
+use crate::gx_client::exchange_frame;
 use std::num::NonZeroU32;
 use tibber_victron_ems_adapter_victron::{
-    actuator::{
-        ControlContract, MockContractEvidence, MockGxExchange, NativeMode, SetpointSign,
+    actuator_test_support::{
+        ActuatorTestEvidence, ActuatorTestTransport, ControlContract, NativeMode, SetpointSign,
         refresh::{
-            AcTopology, ControlPlan, Cycle, CycleResult, MockControl, RefreshPolicy, ReleaseStatus,
-            ResponseFeedback, StopReason,
+            AcTopology, ActuatorTestController, ControlPlan, Cycle, CycleResult, RefreshPolicy,
+            ReleaseStatus, ResponseFeedback, StopReason,
         },
     },
     service::{Capability, GxFirmware, InverterEvidence, Kind, Operation, Service},
@@ -29,16 +29,17 @@ use tibber_victron_ems_application::{
     dispatch::{DispatchLimits, DispatchStatus, Health, ReleaseRequired, Renewal, Tick},
 };
 use tibber_victron_ems_domain::StateOfCharge;
+use tibber_victron_ems_linux_modbus::modbus_log::FrameLog;
+use tibber_victron_ems_plant_simulator::dispatch::{TestDispatch, TestDispatchProfile, WordOrder};
 use tibber_victron_ems_protocol_modbus::{
     Exception, Identity, RegisterTable, Registers,
     words::{encode_i32, encode_u32},
 };
-use tibber_victron_ems_simulator::dispatch::{SyntheticDispatch, SyntheticProfile, WordOrder};
 use tokio::net::TcpStream;
 
 /// Build a gateway configuration that uses test endpoints and the selected profile.
-fn config(gx: SocketAddr) -> Config {
-    Config {
+fn config(gx: SocketAddr) -> GatewayConfig {
+    GatewayConfig {
         gx,
         bind: Ipv4Addr::LOCALHOST,
         port: 0,
@@ -65,7 +66,7 @@ fn read(address: u16, count: u8) -> Adu {
 
 /// Send one request to the gateway and decode the reply.
 async fn bridge_exchange(socket: &mut TcpStream, request: Adu) -> Adu {
-    let frames = FrameLog::new(false, "fake-bridge", socket);
+    let frames = FrameLog::new(false, "bridge-fixture", socket);
     timeout(
         Duration::from_secs(2),
         exchange_frame(socket, &request, &frames),
@@ -80,7 +81,7 @@ async fn loopback() -> TcpListener {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap()
 }
 
-struct FixtureGx {
+struct GxRegisterFixture {
     mode: u16,
     target_watts: i32,
     battery_watts: i16,
@@ -88,7 +89,7 @@ struct FixtureGx {
     transactions: Vec<u8>,
 }
 
-impl FixtureGx {
+impl GxRegisterFixture {
     /// Initialize the mock GX register state with deterministic values.
     fn new() -> Self {
         Self {
@@ -106,7 +107,7 @@ impl FixtureGx {
     }
 }
 
-impl Registers for FixtureGx {
+impl Registers for GxRegisterFixture {
     /// Serve the GX observation or settings for a test read.
     fn read_registers(
         &mut self,
@@ -159,14 +160,14 @@ impl Registers for FixtureGx {
 }
 
 /// Run the mock GX service for a gateway integration test.
-async fn fake_gx() -> (
+async fn start_gx_fixture() -> (
     SocketAddr,
-    Arc<Mutex<FixtureGx>>,
+    Arc<Mutex<GxRegisterFixture>>,
     tokio::task::JoinHandle<io::Result<()>>,
 ) {
     let listener = loopback().await;
     let address = listener.local_addr().unwrap();
-    let fixture = Arc::new(Mutex::new(FixtureGx::new()));
+    let fixture = Arc::new(Mutex::new(GxRegisterFixture::new()));
     let shared = Arc::clone(&fixture);
     let server = tokio::spawn(serve_endpoint(
         listener,
@@ -176,7 +177,7 @@ async fn fake_gx() -> (
         false,
         move || {
             let shared = Arc::clone(&shared);
-            (GxFault::None, move |request: &Adu| {
+            (ConnectionFault::None, move |request: &Adu| {
                 let mut gx = shared.lock().unwrap();
                 gx.transactions.push(request.pdu()[0]);
                 respond(request, &mut *gx)
@@ -190,7 +191,7 @@ async fn fake_gx() -> (
 #[test]
 fn gateway_configuration_requires_an_explicit_peer_for_lan_listening() {
     let parse = |arguments: &[&str]| {
-        Config::parse(
+        GatewayConfig::parse(
             ["--gx-address", "192.168.10.11:502"]
                 .into_iter()
                 .chain(arguments.iter().copied())
@@ -217,7 +218,7 @@ fn gateway_configuration_requires_an_explicit_peer_for_lan_listening() {
 /// Check response completeness for every reviewed EH1P onboarding read.
 #[tokio::test]
 async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
-    let (gx, fixture, gx_server) = fake_gx().await;
+    let (gx, fixture, gx_server) = start_gx_fixture().await;
     let listener = loopback().await;
     let solis = listener.local_addr().unwrap();
     let mut config = config(gx);
@@ -331,7 +332,7 @@ async fn gateway_replays_all_eh1p_onboarding_reads_with_complete_responses() {
 /// Check that startup serves GX telemetry and rejects active dispatch before authorization.
 #[tokio::test]
 async fn gateway_serves_gx_telemetry_and_rejects_writes_at_startup() {
-    let (gx, fixture, gx_server) = fake_gx().await;
+    let (gx, fixture, gx_server) = start_gx_fixture().await;
     let listener = loopback().await;
     let solis = listener.local_addr().unwrap();
     let server = tokio::spawn(run_bound(config(gx), listener));
@@ -418,13 +419,13 @@ fn stale_and_uninitialized_data_are_unavailable() {
     assert_eq!(gateway.respond(&read(35000, 1), 13).pdu(), [4, 2, 7, 238]);
 }
 
-struct LabRegisters {
+struct DispatchTestRegisters {
     gateway: GatewayRegisters,
-    dispatch: SyntheticDispatch,
+    dispatch: TestDispatch,
     now_ms: u64,
 }
 
-impl Registers for LabRegisters {
+impl Registers for DispatchTestRegisters {
     /// Provide register data for the dispatch integration fixture.
     fn read_registers(
         &mut self,
@@ -453,12 +454,12 @@ fn tick(ms: u64) -> Tick {
 }
 
 /// The write exchange links only the loopback GX fixture to the existing mock actuator.
-struct LabExchange<'a> {
+struct LoopbackActuatorTestTransport<'a> {
     runtime: &'a tokio::runtime::Runtime,
     socket: TcpStream,
 }
 
-impl MockGxExchange for LabExchange<'_> {
+impl ActuatorTestTransport for LoopbackActuatorTestTransport<'_> {
     type Error = GxError;
 
     /// Exchange actuator frames against the test server.
@@ -482,7 +483,7 @@ const TOPOLOGY: AcTopology = AcTopology {
 };
 
 /// Provide the verified contract used by the mock actuator.
-fn mock_contract() -> ControlContract<'static> {
+fn test_control_contract() -> ControlContract<'static> {
     let multi = Service {
         kind: Kind::Multi,
         device_instance: 40,
@@ -499,10 +500,10 @@ fn mock_contract() -> ControlContract<'static> {
             operation.status = Capability::Readable;
         }
     }
-    ControlContract::for_mock(
+    ControlContract::for_test(
         &device,
         &[multi],
-        MockContractEvidence {
+        ActuatorTestEvidence {
             gx_firmware: GxFirmware {
                 major: 3,
                 minor_encoded: 0x60,
@@ -528,7 +529,11 @@ fn measured<T>(value: T, ms: u64) -> Sample<T> {
 }
 
 /// Evaluate one controlled cycle with the supplied inputs.
-fn cycle<'a>(lab: &'a LabRegisters, controller: &mut Controller, sample: Telemetry) -> Cycle<'a> {
+fn cycle<'a>(
+    lab: &'a DispatchTestRegisters,
+    controller: &mut Controller,
+    sample: Telemetry,
+) -> Cycle<'a> {
     let now = lab.now_ms;
     let battery = sample.battery_power.unwrap();
     let grid = sample.grid_watts.unwrap();
@@ -576,13 +581,13 @@ fn cycle<'a>(lab: &'a LabRegisters, controller: &mut Controller, sample: Telemet
 /// Check GX readback and controlled release when the Bridge stops sending commands.
 #[tokio::test]
 async fn lab_dispatch_tracks_native_gx_readback_and_releases_when_bridge_is_silent() {
-    let (gx, fixture, gx_server) = fake_gx().await;
+    let (gx, fixture, gx_server) = start_gx_fixture().await;
     let solis_listener = loopback().await;
     let solis = solis_listener.local_addr().unwrap();
-    let lab = Arc::new(Mutex::new(LabRegisters {
+    let lab = Arc::new(Mutex::new(DispatchTestRegisters {
         gateway: GatewayRegisters::new(Eh1pReadback::default()),
-        dispatch: SyntheticDispatch::new(
-            SyntheticProfile {
+        dispatch: TestDispatch::new(
+            TestDispatchProfile {
                 word_order: WordOrder::HighWordFirst,
                 watts_per_unit: NonZeroU32::MIN,
                 active_mode: 9,
@@ -606,7 +611,7 @@ async fn lab_dispatch_tracks_native_gx_readback_and_releases_when_bridge_is_sile
             false,
             move || {
                 let lab = Arc::clone(&lab);
-                (GxFault::None, move |request: &Adu| {
+                (ConnectionFault::None, move |request: &Adu| {
                     respond(request, &mut *lab.lock().unwrap())
                 })
             },
@@ -624,13 +629,13 @@ async fn lab_dispatch_tracks_native_gx_readback_and_releases_when_bridge_is_sile
 fn exercise_lab(
     gx: SocketAddr,
     solis: SocketAddr,
-    lab: &Mutex<LabRegisters>,
-    fixture: &Mutex<FixtureGx>,
+    lab: &Mutex<DispatchTestRegisters>,
+    fixture: &Mutex<GxRegisterFixture>,
 ) {
     assert!(gx.ip().is_loopback() && solis.ip().is_loopback());
     let runtime = crate::runtime().unwrap();
     let mut bridge = runtime.block_on(TcpStream::connect(solis)).unwrap();
-    let exchange = LabExchange {
+    let exchange = LoopbackActuatorTestTransport {
         runtime: &runtime,
         socket: runtime.block_on(TcpStream::connect(gx)).unwrap(),
     };
@@ -680,7 +685,13 @@ fn exercise_lab(
     )
     .unwrap();
     let policy = RefreshPolicy::new(5000, 500, 300, 2000, 1000, 20, 20).unwrap();
-    let mut control = MockControl::new(mock_contract(), &mut gate, exchange, TOPOLOGY, policy);
+    let mut control = ActuatorTestController::new(
+        test_control_contract(),
+        &mut gate,
+        exchange,
+        TOPOLOGY,
+        policy,
+    );
     runtime.block_on(async {
         let enable = adu(1, 1, &[6, 0xac, 0x44, 0, 1]);
         assert_eq!(

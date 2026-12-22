@@ -11,7 +11,7 @@
 //! the requested target alone does not confirm delivery. If the lease expires
 //! at the next refresh time, the session releases control at that time.
 
-use super::{Actuator, ActuatorError, ControlContract, MockGxExchange, State};
+use super::{Actuator, ActuatorError, ActuatorTestTransport, ControlContract, State};
 use crate::telemetry::Sample;
 use tibber_victron_ems_application::{
     ControlFault, PhysicalWriteGate,
@@ -141,7 +141,7 @@ struct Active {
     unconfirmed_since_ms: Option<u64>,
 }
 
-pub struct MockControl<'a, 'gate, G> {
+pub struct ActuatorTestController<'a, 'gate, G> {
     actuator: Actuator<'a, 'gate, G>,
     policy: RefreshPolicy,
     topology: AcTopology,
@@ -150,7 +150,7 @@ pub struct MockControl<'a, 'gate, G> {
     stopped: bool,
 }
 
-impl<'a, 'gate, G: MockGxExchange> MockControl<'a, 'gate, G> {
+impl<'a, 'gate, G: ActuatorTestTransport> ActuatorTestController<'a, 'gate, G> {
     /// Create a refresh controller that starts stopped and needs an explicit start.
     pub fn new(
         contract: ControlContract<'a>,

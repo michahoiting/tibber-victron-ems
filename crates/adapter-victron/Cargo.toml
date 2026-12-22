@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-mock-actuator = ["dep:tibber-victron-ems-application"]
+actuator-test-support = ["dep:tibber-victron-ems-application"]
 
 [dependencies]
 tibber-victron-ems-application = { path = "../application", optional = true }

@@ -13,12 +13,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "mock-actuator")]
-pub mod actuator;
+#[cfg(feature = "actuator-test-support")]
+pub mod actuator_test_support;
 mod request;
 pub mod service;
 pub mod telemetry;
-#[cfg(feature = "mock-actuator")]
+#[cfg(feature = "actuator-test-support")]
 mod write;
 
 pub use request::{ReadError, ReadHolding};
